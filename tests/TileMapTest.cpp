@@ -1,0 +1,298 @@
+// Testes do formato de mapa, da checagem de caminho e da malha dos tiles.
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include <glm/glm.hpp>
+
+#include "MapMesh.h"
+#include "TileMap.h"
+
+namespace {
+
+int failures = 0;
+int checks = 0;
+
+#define CHECK(cond)                                                                 \
+    do {                                                                            \
+        ++checks;                                                                   \
+        if (!(cond)) {                                                              \
+            ++failures;                                                             \
+            std::fprintf(stderr, "FALHA %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
+        }                                                                           \
+    } while (0)
+
+bool Near(float a, float b, float eps = 1e-4f) { return std::fabs(a - b) < eps; }
+
+bool Contains(const std::string& haystack, const std::string& needle)
+{
+    return haystack.find(needle) != std::string::npos;
+}
+
+// Falha esperada: retorna a mensagem de erro (vazia se o parse passou indevidamente).
+std::string ParseError(const std::string& text)
+{
+    TileMap map;
+    std::string error;
+    if (ParseTileMap(text, map, error)) return "";
+    return error;
+}
+
+void TestParseBasic()
+{
+    const std::string text =
+        "; comentario\n"
+        "name: Teste  # comentario no cabecalho\n"
+        "tile: 8\n"
+        "\n"
+        "---\n"
+        "#S=\n"   // topo (y = 2)
+        "G.\n"    // linha curta: completada com chão
+        "#  #\n"  // base (y = 0); a mais longa define a largura
+        "\n\n";   // linhas vazias finais ignoradas
+    TileMap map;
+    std::string error;
+    CHECK(ParseTileMap(text, map, error));
+    CHECK(error.empty());
+    CHECK(map.name == "Teste");
+    CHECK(Near(map.tileSize, 8.0f));
+    CHECK(map.width == 4);
+    CHECK(map.height == 3);
+
+    // Primeira linha do texto é o topo
+    CHECK(map.At(0, 2) == Tile::Wall);
+    CHECK(map.At(1, 2) == Tile::Spawn);
+    CHECK(map.At(2, 2) == Tile::Gate);
+    CHECK(map.At(3, 2) == Tile::Floor); // padding
+    CHECK(map.At(0, 1) == Tile::Goal);
+    CHECK(map.At(1, 1) == Tile::Floor);
+    CHECK(map.At(0, 0) == Tile::Wall);
+    CHECK(map.At(1, 0) == Tile::Floor); // espaço = chão
+    CHECK(map.At(3, 0) == Tile::Wall);
+
+    // Fora da grade é parede
+    CHECK(map.At(-1, 0) == Tile::Wall);
+    CHECK(map.At(0, -1) == Tile::Wall);
+    CHECK(map.At(4, 0) == Tile::Wall);
+    CHECK(map.At(0, 3) == Tile::Wall);
+
+    // Portão só é sólido fechado
+    CHECK(map.IsSolid(2, 2, true));
+    CHECK(!map.IsSolid(2, 2, false));
+    CHECK(map.IsSolid(0, 0, false));
+    CHECK(!map.IsSolid(1, 1, true));
+
+    CHECK(map.Count(Tile::Spawn) == 1);
+    CHECK(map.CellsOfType(Tile::Goal).size() == 1);
+    CHECK(map.CellsOfType(Tile::Goal)[0] == glm::ivec2(0, 1));
+
+    // Geometria do mundo
+    CHECK(Near(map.WorldSize().x, 32.0f) && Near(map.WorldSize().y, 24.0f));
+    Rect r = map.TileRect(1, 2);
+    CHECK(Near(r.center.x, 12.0f) && Near(r.center.y, 20.0f) && Near(r.halfSize.x, 4.0f));
+    CHECK(map.CellAt({12.0f, 20.0f}) == glm::ivec2(1, 2));
+    CHECK(map.CellAt({-0.1f, 0.0f}) == glm::ivec2(-1, 0));
+}
+
+void TestParseDefaultsAndCRLF()
+{
+    TileMap map;
+    std::string error;
+    CHECK(ParseTileMap("---\r\nSG\r\n", map, error));
+    CHECK(map.width == 2 && map.height == 1);
+    CHECK(Near(map.tileSize, 16.0f));
+    CHECK(map.name.empty());
+}
+
+void TestParseDuration()
+{
+    TileMap map;
+    std::string error;
+    CHECK(ParseTileMap("duration: 5-20\n---\nSG\n", map, error));
+    CHECK(map.hasDuration && map.duration.min == 5.0f && map.duration.max == 20.0f);
+
+    CHECK(ParseTileMap("---\nSG\n", map, error));
+    CHECK(!map.hasDuration);
+
+    std::string e = ParseError("name: x\nduration: rapido\n---\nSG\n");
+    CHECK(Contains(e, "linha 2") && Contains(e, "MIN-MAX"));
+    e = ParseError("duration: 20-5\n---\nSG\n");
+    CHECK(Contains(e, "linha 1"));
+}
+
+void TestParseErrors()
+{
+    std::string e;
+    e = ParseError("SG\n");                         CHECK(Contains(e, "---"));
+    e = ParseError("tile: 0\n---\nSG\n");          CHECK(Contains(e, "linha 1") && Contains(e, "tile"));
+    e = ParseError("tile: -3\n---\nSG\n");         CHECK(Contains(e, "tile"));
+    e = ParseError("tile: abc\n---\nSG\n");        CHECK(Contains(e, "tile"));
+    e = ParseError("name: x\ncor: azul\n---\nSG\n"); CHECK(Contains(e, "linha 2") && Contains(e, "cor"));
+    e = ParseError("so texto\n---\nSG\n");         CHECK(Contains(e, "linha 1"));
+    e = ParseError("---\nSG\nS?G\n");              CHECK(Contains(e, "linha 3") && Contains(e, "coluna 2"));
+    e = ParseError("---\n#G#\n");                  CHECK(Contains(e, "spawn"));
+    e = ParseError("---\n#S#\n");                  CHECK(Contains(e, "objetivo"));
+    e = ParseError("---\n\n\n");                   CHECK(Contains(e, "vazia"));
+
+    // Em caso de erro o mapa de saída não é alterado
+    TileMap map;
+    map.name = "anterior";
+    std::string error;
+    CHECK(!ParseTileMap("---\n#S#\n", map, error));
+    CHECK(map.name == "anterior");
+
+    // Arquivo inexistente
+    CHECK(!LoadTileMap("maps/nao_existe.txt", map, error));
+    CHECK(Contains(error, "nao_existe"));
+}
+
+TileMap MustParse(const std::string& text)
+{
+    TileMap map;
+    std::string error;
+    if (!ParseTileMap(text, map, error)) std::fprintf(stderr, "parse falhou: %s\n", error.c_str());
+    return map;
+}
+
+void TestReachable()
+{
+    // Corredor de 2 tiles (32) comporta rato de 24
+    TileMap open = MustParse(
+        "tile: 16\n---\n"
+        "##########\n"
+        "#SS......#\n"
+        "#SS......#\n"
+        "######..##\n"
+        "#GG.....##\n"
+        "#GG.....##\n"
+        "##########\n");
+    CHECK(CheckReachable(open, 24.0f).empty());
+
+    // Parede fechando a passagem
+    TileMap closed = MustParse(
+        "tile: 16\n---\n"
+        "##########\n"
+        "#SS..#...#\n"
+        "#SS..#...#\n"
+        "######..##\n"
+        "#GG.....##\n"
+        "#GG.....##\n"
+        "##########\n");
+    CHECK(Contains(CheckReachable(closed, 24.0f), "caminho"));
+
+    // Corredor de 1 tile: passa um rato de 16, não um de 24
+    TileMap narrow = MustParse(
+        "tile: 16\n---\n"
+        "########\n"
+        "#SS....#\n"
+        "#SS....#\n"
+        "#####.##\n"
+        "#GG....#\n"
+        "#GG....#\n"
+        "########\n");
+    CHECK(!CheckReachable(narrow, 24.0f).empty());
+    CHECK(CheckReachable(narrow, 16.0f).empty());
+
+    // Portão não bloqueia o caminho (está aberto durante a corrida)
+    TileMap gated = MustParse(
+        "tile: 16\n---\n"
+        "#######\n"
+        "#SS==GG#\n"
+        "#SS==GG#\n"
+        "#######\n");
+    CHECK(CheckReachable(gated, 24.0f).empty());
+
+    // Spawn pequeno demais para o rato
+    TileMap tinySpawn = MustParse("tile: 16\n---\n###\n#S#\n###\n#G#\n");
+    CHECK(Contains(CheckReachable(tinySpawn, 24.0f), "spawn"));
+
+    CHECK(!CheckReachable(open, 0.0f).empty());
+}
+
+void TestShippedMaps()
+{
+    const char* paths[] = {"maps/dvd.txt", "maps/map1.txt", "maps/template.txt"};
+    for (const char* path : paths) {
+        TileMap map;
+        std::string error;
+        bool ok = LoadTileMap(path, map, error);
+        if (!ok) std::fprintf(stderr, "%s\n", error.c_str());
+        CHECK(ok);
+        CHECK(!map.name.empty());
+        std::string reach = CheckReachable(map, 24.0f);
+        if (!reach.empty()) std::fprintf(stderr, "%s: %s\n", path, reach.c_str());
+        CHECK(reach.empty());
+    }
+}
+
+// Invariantes de MapMesh: um índice por canto de quad, CCW visto de +Z, e a
+// área total dos quads igual à área dos tiles do tipo pedido.
+void TestTileMesh()
+{
+    TileMap map = MustParse(
+        "tile: 10\n---\n"
+        "###.#\n"   // y = 2: um trecho de 3 e um de 1
+        "S...G\n"   // y = 1
+        "#.#.#\n"); // y = 0: três trechos isolados
+    MeshData walls = BuildTileMesh(map, Tile::Wall);
+    CHECK(walls.vertices.size() == 5 * 4); // 2 + 3 trechos
+    CHECK(walls.indices.size() == 5 * 6);
+
+    float area = 0.0f;
+    bool ccw = true, inRange = true, normalOk = true, uvOk = true;
+    for (std::size_t t = 0; t + 2 < walls.indices.size(); t += 3) {
+        const Vertex& a = walls.vertices[walls.indices[t]];
+        const Vertex& b = walls.vertices[walls.indices[t + 1]];
+        const Vertex& c = walls.vertices[walls.indices[t + 2]];
+        float cross = (b.position.x - a.position.x) * (c.position.y - a.position.y) -
+                      (b.position.y - a.position.y) * (c.position.x - a.position.x);
+        ccw &= cross > 0.0f;
+        area += cross * 0.5f;
+    }
+    for (const Vertex& v : walls.vertices) {
+        normalOk &= Near(v.normal.z, 1.0f) && Near(v.position.z, 0.0f);
+        inRange &= v.position.x >= 0.0f && v.position.x <= 50.0f && v.position.y >= 0.0f && v.position.y <= 30.0f;
+        uvOk &= v.uv.y == 0.0f || v.uv.y == 1.0f;
+    }
+    for (std::uint32_t i : walls.indices) inRange &= i < walls.vertices.size();
+    CHECK(ccw);
+    CHECK(normalOk);
+    CHECK(inRange);
+    CHECK(uvOk);
+    CHECK(Near(area, static_cast<float>(map.Count(Tile::Wall)) * 100.0f));
+
+    // O trecho de 3 paredes no topo vira um quad de 30 x 10 com UV até 3
+    bool foundRun = false;
+    for (std::size_t q = 0; q < walls.vertices.size(); q += 4) {
+        const Vertex& bl = walls.vertices[q];
+        const Vertex& tr = walls.vertices[q + 2];
+        if (Near(bl.position.x, 0.0f) && Near(bl.position.y, 20.0f)) {
+            foundRun = Near(tr.position.x, 30.0f) && Near(tr.position.y, 30.0f) && Near(tr.uv.x, 3.0f);
+        }
+    }
+    CHECK(foundRun);
+
+    // Tipo sem tiles: malha vazia
+    MeshData gates = BuildTileMesh(map, Tile::Gate);
+    CHECK(gates.vertices.empty() && gates.indices.empty());
+
+    MeshData goal = BuildTileMesh(map, Tile::Goal);
+    CHECK(goal.vertices.size() == 4);
+    CHECK(Near(goal.vertices[0].position.x, 40.0f) && Near(goal.vertices[0].position.y, 10.0f));
+}
+
+} // namespace
+
+int main()
+{
+    TestParseBasic();
+    TestParseDefaultsAndCRLF();
+    TestParseErrors();
+    TestParseDuration();
+    TestReachable();
+    TestShippedMaps();
+    TestTileMesh();
+
+    std::printf("TileMapTest: %d verificacoes, %d falhas\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

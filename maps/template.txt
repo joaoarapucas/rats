@@ -1,0 +1,33 @@
+; Modelo de mapa. Copie este arquivo, desenhe e rode: ./rats --map maps/seu_mapa.txt
+; Com o jogo aberto, a tecla M recarrega o arquivo.
+;
+; Legenda da grade:
+;   #  parede            .  chao (espaco tambem vale)
+;   S  spawn (largada)   G  objetivo
+;   =  portao: parede so durante a contagem regressiva
+;
+; A primeira linha da grade e o topo da tela. Linhas curtas sao completadas com
+; chao, e fora da grade e sempre parede. O rato padrao mede 24 unidades, entao
+; com tile 16 os corredores precisam ter pelo menos 2 tiles de largura.
+; Cabecalho:
+;   name      nome exibido no titulo da janela
+;   tile      aresta do tile em unidades do mundo (padrao 16)
+;   duration  faixa de duracao das corridas em segundos, MIN-MAX (padrao 90-150).
+;             O jogo pre-simula seeds e so corre uma que termine dentro dela.
+;             --duration na linha de comando tem precedencia.
+name: Meu Mapa
+tile: 16
+duration: 20-60
+---
+################################
+#SSSSS=........................#
+#SSSSS=..........#######.......#
+#SSSSS=..........#.............#
+#SSSSS=..........#.............#
+#SSSSS=..........#.......####..#
+#######..........#.......#.....#
+#................#.......#.....#
+#.......#######..........#.....#
+#.............#..........#..GG.#
+#.............#..........#..GG.#
+################################
