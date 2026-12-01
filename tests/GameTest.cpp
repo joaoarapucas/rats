@@ -211,6 +211,38 @@ void TestPredictionMismatchIsDetected()
     CHECK(game.PredictionMismatch());
 }
 
+void TestAbortRace()
+{
+    TileMap map = MustLoad("maps/dvd.txt");
+    RaceConfig base = BaseConfig();
+    Game game(base, map, 100);
+
+    // Sem corrida: nada a interromper
+    CHECK(!game.AbortRace());
+    CHECK(game.OnPlanReady(MakePlan(base, map, 5u), game.GetPlanGeneration()));
+    CHECK(!game.AbortRace());
+    CHECK(game.GetPhase() == GamePhase::Betting);
+
+    // Durante a corrida: devolve a aposta e pede um novo plano
+    CHECK(game.Handle(GameInput::StakeUp));
+    const int stake = game.GetStake();
+    CHECK(game.Handle(GameInput::Confirm));
+    CHECK(game.GetWallet().balance == 100 - stake);
+    for (int i = 0; i < 8; ++i) game.Update(0.25f); // 2 s: contagem (1 s) encerrada, ratos correndo
+    CHECK(game.GetPhase() == GamePhase::Racing);
+    CHECK(game.GetRace()->GetPhase() == RacePhase::Running);
+    const int gen = game.GetPlanGeneration();
+    CHECK(game.AbortRace());
+    CHECK(game.GetWallet().balance == 100);
+    CHECK(game.GetPhase() == GamePhase::Preparing);
+    CHECK(game.GetPlanGeneration() == gen + 1);
+    CHECK(game.GetRace() == nullptr && game.GetPlan() == nullptr);
+
+    // Depois de interromper, a troca de mapa é aceita
+    CHECK(game.SetMap(MustLoad("maps/map1.txt")));
+    CHECK(game.GetMap().difficulty == MapDifficulty::Hard);
+}
+
 void TestWithRealPlanner()
 {
     // Integração: plano do planejador real, corrida até o fim
@@ -240,6 +272,7 @@ int main()
     TestLosingBetAndStakeLimits();
     TestStalePlansAreIgnored();
     TestPredictionMismatchIsDetected();
+    TestAbortRace();
     TestWithRealPlanner();
     return TestSummary("GameTest");
 }

@@ -1,7 +1,10 @@
 ; Primeiro labirinto: tres faixas em serpentina, largada no canto superior
 ; esquerdo e objetivo no canto inferior direito.
 name: Map 1 Test 1
+difficulty: hard
 tile: 16
+; Labirinto longo: corridas de 90-150 s (o padrao), explicito aqui
+duration: 90-150
 ---
 ################################################################
 #SSSSSSSS.##.........#..#.#..............#....##.#..#.#.##.....#

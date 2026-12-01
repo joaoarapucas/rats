@@ -1,5 +1,11 @@
-# Build outputs (see Makefile)
+# Build outputs (see Makefile / CMakeLists.txt)
 /rats
+/rats.exe
+/build/
+/out/
+/tests/*Test.exe
+*.obj
+*.pdb
 *.o
 *.a
 *.so

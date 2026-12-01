@@ -120,6 +120,34 @@ void TestParseDuration()
     CHECK(Contains(e, "linha 1"));
 }
 
+void TestParseDifficulty()
+{
+    TileMap map;
+    std::string error;
+    CHECK(ParseTileMap("---\nSG\n", map, error));
+    CHECK(map.difficulty == MapDifficulty::Unspecified);
+
+    const struct { const char* text; MapDifficulty expected; } accepted[] = {
+        {"simple", MapDifficulty::Simple}, {"simples", MapDifficulty::Simple}, {"SIMPLE", MapDifficulty::Simple},
+        {"hard", MapDifficulty::Hard},     {"dificil", MapDifficulty::Hard},   {" Hard ", MapDifficulty::Hard},
+    };
+    for (const auto& a : accepted) {
+        CHECK(ParseTileMap(std::string("difficulty: ") + a.text + "\n---\nSG\n", map, error));
+        CHECK(map.difficulty == a.expected);
+    }
+
+    std::string e = ParseError("name: x\ndifficulty: media\n---\nSG\n");
+    CHECK(Contains(e, "linha 2") && Contains(e, "difficulty"));
+    e = ParseError("difficulty:\n---\nSG\n");
+    CHECK(Contains(e, "linha 1") && Contains(e, "difficulty"));
+
+    MapDifficulty d = MapDifficulty::Hard;
+    CHECK(!ParseDifficulty("", d) && d == MapDifficulty::Hard); // falha não altera a saída
+    CHECK(std::string(DifficultyName(MapDifficulty::Simple)) == "simples");
+    CHECK(std::string(DifficultyName(MapDifficulty::Hard)) == "dificil");
+    CHECK(std::string(DifficultyName(MapDifficulty::Unspecified)) == "sem categoria");
+}
+
 void TestParseErrors()
 {
     std::string e;
@@ -289,6 +317,7 @@ int main()
     TestParseDefaultsAndCRLF();
     TestParseErrors();
     TestParseDuration();
+    TestParseDifficulty();
     TestReachable();
     TestShippedMaps();
     TestTileMesh();

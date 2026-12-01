@@ -5,9 +5,9 @@ LDLIBS   += $(shell pkg-config --libs glfw3 2>/dev/null || echo -lglfw) -ldl
 
 APP_SRC  := src/main.cpp src/Window.cpp src/Shader.cpp src/Mesh.cpp src/Primitives.cpp \
             src/Camera.cpp src/Race.cpp src/TileMap.cpp src/MapMesh.cpp src/HudText.cpp src/SeedFinder.cpp \
-            src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp
+            src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp src/MapCatalog.cpp
 TESTS    := tests/PrimitivesTest tests/RaceTest tests/TileMapTest tests/HudTextTest tests/SeedFinderTest \
-            tests/BettingTest tests/RacePlannerTest tests/GameTest tests/UiTest
+            tests/BettingTest tests/RacePlannerTest tests/GameTest tests/UiTest tests/MapCatalogTest tests/MapsTest
 
 .PHONY: all test clean run
 
@@ -56,4 +56,10 @@ tests/GameTest: tests/GameTest.cpp src/Game.cpp $(PLAN_SRC) src/Game.h $(PLAN_HD
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(filter %.cpp,$^) -o $@
 
 tests/UiTest: tests/UiTest.cpp src/Ui.cpp src/HudText.cpp src/Game.cpp $(PLAN_SRC) src/Ui.h src/HudText.h src/Game.h $(PLAN_HDR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(filter %.cpp,$^) -o $@
+
+tests/MapCatalogTest: tests/MapCatalogTest.cpp src/MapCatalog.cpp src/TileMap.cpp src/MapCatalog.h src/TileMap.h src/Geometry.h
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(filter %.cpp,$^) -o $@
+
+tests/MapsTest: tests/MapsTest.cpp src/MapCatalog.cpp $(PLAN_SRC) src/MapCatalog.h $(PLAN_HDR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(filter %.cpp,$^) -o $@

@@ -60,6 +60,10 @@ public:
     // Troca o mapa (recarga). Recusado durante a corrida. Pede um novo plano.
     bool SetMap(const TileMap& map);
 
+    // Interrompe a corrida em andamento (modo debug), devolve a aposta e pede um
+    // novo plano. Retorna false se não havia corrida.
+    bool AbortRace();
+
     void Update(float deltaTime);
 
     GamePhase GetPhase() const { return phase; }

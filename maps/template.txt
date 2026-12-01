@@ -11,11 +11,15 @@
 ; com tile 16 os corredores precisam ter pelo menos 2 tiles de largura.
 ; Cabecalho:
 ;   name      nome exibido no titulo da janela
+;   difficulty  categoria do mapa: simple (arena aberta, corridas curtas) ou hard
+;             (labirinto, corridas longas). No modo debug (--debug) a tecla N
+;             alterna entre os mapas da pasta: simples primeiro, depois dificeis.
 ;   tile      aresta do tile em unidades do mundo (padrao 16)
 ;   duration  faixa de duracao das corridas em segundos, MIN-MAX (padrao 90-150).
 ;             O jogo pre-simula seeds e so corre uma que termine dentro dela.
 ;             --duration na linha de comando tem precedencia.
 name: Meu Mapa
+difficulty: simple
 tile: 16
 duration: 20-60
 ---

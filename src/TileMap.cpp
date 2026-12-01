@@ -1,6 +1,7 @@
 #include "TileMap.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -73,6 +74,32 @@ bool ParseDurationWindow(const std::string& text, DurationWindow& out, std::stri
     out.min = lo;
     out.max = hi;
     return true;
+}
+
+const char* DifficultyName(MapDifficulty difficulty)
+{
+    switch (difficulty) {
+    case MapDifficulty::Simple: return "simples";
+    case MapDifficulty::Hard: return "dificil";
+    case MapDifficulty::Unspecified: break;
+    }
+    return "sem categoria";
+}
+
+bool ParseDifficulty(const std::string& text, MapDifficulty& out)
+{
+    std::string t = Trim(text);
+    std::transform(t.begin(), t.end(), t.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (t == "simple" || t == "simples") {
+        out = MapDifficulty::Simple;
+        return true;
+    }
+    if (t == "hard" || t == "dificil") {
+        out = MapDifficulty::Hard;
+        return true;
+    }
+    return false;
 }
 
 Tile TileMap::At(int x, int y) const
@@ -157,6 +184,11 @@ bool ParseTileMap(const std::string& text, TileMap& out, std::string& error)
                 return false;
             }
             map.tileSize = t;
+        } else if (key == "difficulty") {
+            if (!ParseDifficulty(value, map.difficulty)) {
+                error = LineError(i, "difficulty deve ser 'simple' ou 'hard'");
+                return false;
+            }
         } else if (key == "duration") {
             std::string durationError;
             if (!ParseDurationWindow(value, map.duration, durationError)) {

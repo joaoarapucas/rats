@@ -48,6 +48,15 @@ bool Game::SetMap(const TileMap& newMap)
     return true;
 }
 
+bool Game::AbortRace()
+{
+    if (phase != GamePhase::Racing) return false;
+    wallet.balance += bet.stake;
+    bet = BetRecord{};
+    RequestPlan();
+    return true;
+}
+
 bool Game::Handle(GameInput input)
 {
     switch (phase) {

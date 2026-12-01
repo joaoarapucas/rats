@@ -1,5 +1,6 @@
 ; Arena vazia: os ratos so batem nas bordas e entre si.
 name: DVD
+difficulty: simple
 tile: 16
 ; Arena vazia termina rapido (media ~8 s): faixa propria em vez de 90-150 s
 duration: 5-20

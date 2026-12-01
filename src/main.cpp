@@ -15,6 +15,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "HudText.h"
+#include "MapCatalog.h"
 #include "MapMesh.h"
 #include "Mesh.h"
 #include "Primitives.h"
@@ -30,6 +31,13 @@ namespace {
 const char* VERTEX_SHADER_PATH = "shaders/basic.vert";
 const char* FRAGMENT_SHADER_PATH = "shaders/basic.frag";
 const char* DEFAULT_MAP_PATH = "maps/dvd.txt";
+
+// Builds Debug já abrem em modo debug; nos demais, use --debug.
+#ifdef NDEBUG
+constexpr bool DEBUG_BY_DEFAULT = false;
+#else
+constexpr bool DEBUG_BY_DEFAULT = true;
+#endif
 
 const glm::vec3 BORDER_COLOR(0.06f, 0.06f, 0.07f);
 const glm::vec3 FLOOR_COLOR(0.30f, 0.52f, 0.24f);
@@ -61,7 +69,9 @@ void PrintUsage(const char* program)
 {
     std::printf("Uso: %s [--map ARQUIVO] [--rats N] [--seed S] [--countdown SEG] [--speed V]\n"
                 "       [--duration MIN-MAX | --no-duration] [--spread F] [--edge F] [--samples N]\n"
-                "       [--balance N] [--frames N]\n"
+                "       [--balance N] [--frames N] [--debug | --no-debug]\n"
+                "  --debug             modo debug: N / SHIFT+N alternam entre os mapas da pasta do mapa\n"
+                "                      (ligado por padrao em builds Debug; --no-debug desliga)\n"
                 "  --duration MIN-MAX  faixa de duracao das corridas em segundos (padrao: do mapa, ou 90-150)\n"
                 "  --no-duration       aceita corridas de qualquer duracao (ate 1 h)\n"
                 "  --seed S            semente do planejamento da primeira corrida (stats, odds, corrida)\n"
@@ -70,19 +80,24 @@ void PrintUsage(const char* program)
                 "  --samples N         corridas simuladas usadas nas odds (padrao 200)\n"
                 "  --balance N         saldo inicial (padrao 100)\n"
                 "Teclas: CIMA/BAIXO escolhe o rato, ESQ/DIR muda a aposta (SHIFT: de 1 em 1),\n"
-                "        ENTER aposta/proxima corrida, R novos stats, ESPACO larga ja, M recarrega o mapa, ESC sai\n",
+                "        ENTER aposta/proxima corrida, R novos stats, ESPACO larga ja, M recarrega o mapa, ESC sai\n"
+                "        Modo debug: N proximo mapa, SHIFT+N mapa anterior (interrompe a corrida e devolve a aposta)\n",
                 program);
 }
 
 // Lê os argumentos; retorna false se algum for inválido.
 bool ParseArgs(int argc, char** argv, RaceConfig& config, std::string& mapPath, DurationOptions& duration,
-               PlanOptions& plan, int& balance, long& maxFrames, bool& seedGiven)
+               PlanOptions& plan, int& balance, long& maxFrames, bool& seedGiven, bool& debug)
 {
     for (int i = 1; i < argc; ++i) {
         const char* arg = argv[i];
         if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) return false;
         if (std::strcmp(arg, "--no-duration") == 0) {
             duration.enabled = false;
+            continue;
+        }
+        if (std::strcmp(arg, "--debug") == 0 || std::strcmp(arg, "--no-debug") == 0) {
+            debug = std::strcmp(arg, "--debug") == 0;
             continue;
         }
         if (i + 1 >= argc) {
@@ -174,7 +189,8 @@ void DrawRect(const Shader& shader, const Mesh& quad, const Rect& rect, const gl
     quad.Render();
 }
 
-std::string BuildTitle(const Game& game)
+// `debugTag` (vazio fora do modo debug) vai no início do título.
+std::string BuildTitle(const Game& game, const std::string& debugTag)
 {
     const char* mapName = game.GetMap().name.empty() ? "sem nome" : game.GetMap().name.c_str();
     char buffer[192];
@@ -194,6 +210,19 @@ std::string BuildTitle(const Game& game)
         std::snprintf(buffer, sizeof(buffer), "Rats [%s] - %s venceu (saldo %d)", mapName,
                       RatColorName(game.GetBet().winner), game.GetWallet().balance);
         break;
+    }
+    return debugTag.empty() ? std::string(buffer) : debugTag + " " + buffer;
+}
+
+// Ex.: "[DEBUG 3/13 dificil]"; "[DEBUG ?/13 simples]" se o mapa atual não está na pasta.
+std::string DebugTag(const std::vector<MapEntry>& catalog, int index, MapDifficulty difficulty)
+{
+    char buffer[64];
+    if (index >= 0) {
+        std::snprintf(buffer, sizeof(buffer), "[DEBUG %d/%zu %s]", index + 1, catalog.size(),
+                      DifficultyName(difficulty));
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "[DEBUG ?/%zu %s]", catalog.size(), DifficultyName(difficulty));
     }
     return buffer;
 }
@@ -302,7 +331,8 @@ int main(int argc, char** argv)
     DurationOptions duration;
     PlanOptions planOptions;
     int balance = 100;
-    if (!ParseArgs(argc, argv, config, mapPath, duration, planOptions, balance, maxFrames, seedGiven)) {
+    bool debug = DEBUG_BY_DEFAULT;
+    if (!ParseArgs(argc, argv, config, mapPath, duration, planOptions, balance, maxFrames, seedGiven, debug)) {
         PrintUsage(argv[0]);
         return EXIT_FAILURE;
     }
@@ -343,13 +373,58 @@ int main(int argc, char** argv)
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
-    std::printf("Mapa '%s' (%dx%d), %d ratos\n", map.name.c_str(), map.width, map.height, config.ratCount);
+    std::printf("Mapa '%s' (%dx%d, %s), %d ratos\n", map.name.c_str(), map.width, map.height,
+                DifficultyName(map.difficulty), config.ratCount);
     Game game(config, map, balance);
     std::unique_ptr<PlanJob> job;
 
+    // Modo debug: catálogo da pasta do mapa inicial, relido a cada troca (mapas
+    // novos ou editados aparecem sem reiniciar). `cursorPath` é a posição no
+    // catálogo; difere de mapPath só quando o último mapa escolhido era inválido,
+    // para a próxima tecla seguir adiante em vez de travar nele.
+    const std::string mapDirectory = MapDirectory(mapPath);
+    std::vector<MapEntry> catalog;
+    std::string cursorPath = mapPath;
+    int shownIndex = -1; // posição de mapPath no catálogo (para o título), -1 se não estiver nele
+    auto refreshCatalog = [&] {
+        std::vector<std::string> errors;
+        catalog = ListMaps(mapDirectory, &errors);
+        for (const std::string& e : errors) std::fprintf(stderr, "Aviso (debug): %s\n", e.c_str());
+        shownIndex = FindMap(catalog, mapPath);
+    };
+    if (debug) {
+        refreshCatalog();
+        std::printf("Modo debug: %zu mapa(s) em %s; N proximo, SHIFT+N anterior\n", catalog.size(),
+                    mapDirectory.c_str());
+        for (std::size_t i = 0; i < catalog.size(); ++i) {
+            std::printf("  %2zu. %-8s %-24s %s\n", i + 1, DifficultyName(catalog[i].difficulty),
+                        catalog[i].name.c_str(), catalog[i].path.c_str());
+        }
+        std::fflush(stdout);
+    }
+
+    // Troca o mapa exibido; em caso de erro mantém o atual.
+    auto switchMap = [&](const std::string& path, const char* verb) {
+        TileMap loaded;
+        if (!LoadMapForRace(path, worstCase, loaded, mapError)) {
+            std::fprintf(stderr, "Mapa nao %s: %s\n", verb, mapError.c_str());
+            return false;
+        }
+        if (game.AbortRace()) std::printf("Corrida interrompida; aposta devolvida\n");
+        map = std::move(loaded);
+        mapMeshes.Build(map);
+        game.SetMap(map);
+        mapPath = path;
+        if (debug) shownIndex = FindMap(catalog, mapPath);
+        std::printf("Mapa %s:'%s' (%dx%d, %s)\n", verb, map.name.c_str(), map.width, map.height,
+                    DifficultyName(map.difficulty));
+        std::fflush(stdout);
+        return true;
+    };
+
     // Teclas com ação na borda de subida
     const int watchedKeys[] = {GLFW_KEY_UP, GLFW_KEY_DOWN, GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_ENTER,
-                               GLFW_KEY_KP_ENTER, GLFW_KEY_SPACE, GLFW_KEY_R, GLFW_KEY_M};
+                               GLFW_KEY_KP_ENTER, GLFW_KEY_SPACE, GLFW_KEY_R, GLFW_KEY_M, GLFW_KEY_N};
     bool previous[GLFW_KEY_LAST + 1] = {};
     std::string lastTitle;
     float lastTime = static_cast<float>(glfwGetTime());
@@ -379,17 +454,22 @@ int main(int argc, char** argv)
         if (pressed(GLFW_KEY_SPACE)) game.Handle(GameInput::SkipCountdown);
         if (pressed(GLFW_KEY_R)) game.Handle(GameInput::Replan);
         if (pressed(GLFW_KEY_M)) {
-            // Recarrega do disco; em caso de erro mantém o mapa atual
-            TileMap reloaded;
-            if (game.GetPhase() == GamePhase::Racing) {
+            // Recarrega do disco. Fora do modo debug, não interrompe a corrida.
+            if (!debug && game.GetPhase() == GamePhase::Racing) {
                 std::fprintf(stderr, "Mapa nao recarregado: espere a corrida terminar\n");
-            } else if (LoadMapForRace(mapPath, worstCase, reloaded, mapError)) {
-                map = std::move(reloaded);
-                mapMeshes.Build(map);
-                game.SetMap(map);
-                std::printf("Mapa recarregado: '%s' (%dx%d)\n", map.name.c_str(), map.width, map.height);
             } else {
-                std::fprintf(stderr, "Mapa nao recarregado: %s\n", mapError.c_str());
+                switchMap(mapPath, "recarregado");
+            }
+        }
+        if (debug && pressed(GLFW_KEY_N)) {
+            refreshCatalog();
+            const int target = CycleMap(static_cast<int>(catalog.size()), FindMap(catalog, cursorPath),
+                                        shift ? -1 : 1);
+            if (target < 0) {
+                std::fprintf(stderr, "Nenhum mapa valido em %s\n", mapDirectory.c_str());
+            } else {
+                cursorPath = catalog[static_cast<std::size_t>(target)].path;
+                switchMap(cursorPath, "trocado");
             }
         }
         for (int key : watchedKeys) previous[key] = keys[key];
@@ -423,7 +503,7 @@ int main(int argc, char** argv)
             std::fflush(stdout);
         }
 
-        std::string title = BuildTitle(game);
+        std::string title = BuildTitle(game, debug ? DebugTag(catalog, shownIndex, map.difficulty) : std::string());
         if (title != lastTitle) {
             window.SetTitle(title.c_str());
             lastTitle = title;

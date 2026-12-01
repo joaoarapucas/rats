@@ -37,7 +37,7 @@ bool ParseDurationWindow(const std::string& text, DurationWindow& out, std::stri
 //     #SS==...G#
 //     ##########
 //
-// Cabeçalho "chave: valor" até a linha "---" (chaves: name, tile, duration). No cabeçalho,
+// Cabeçalho "chave: valor" até a linha "---" (chaves: name, tile, duration, difficulty). No cabeçalho,
 // linhas vazias ou iniciadas por ';' são ignoradas e '#' inicia comentário.
 // A primeira linha da grade é o topo da tela. Legenda:
 //     '#' parede   '.' ou ' ' chão   'S' spawn   'G' objetivo
@@ -45,9 +45,19 @@ bool ParseDurationWindow(const std::string& text, DurationWindow& out, std::stri
 // Linhas curtas são completadas com chão; fora da grade é sempre parede.
 enum class Tile : std::uint8_t { Floor, Wall, Spawn, Goal, Gate };
 
+// Categoria do mapa (chave "difficulty": simple/simples ou hard/dificil).
+enum class MapDifficulty : std::uint8_t { Unspecified, Simple, Hard };
+
+// "simples", "dificil" ou "sem categoria".
+const char* DifficultyName(MapDifficulty difficulty);
+
+// Aceita "simple"/"simples" e "hard"/"dificil" (sem diferenciar maiúsculas).
+bool ParseDifficulty(const std::string& text, MapDifficulty& out);
+
 struct TileMap
 {
     std::string name;
+    MapDifficulty difficulty = MapDifficulty::Unspecified;
     bool hasDuration = false;   // chave "duration" presente no cabeçalho
     DurationWindow duration;
     float tileSize = 16.0f;
