@@ -11,7 +11,7 @@
 // Origem no canto inferior esquerdo da janela, Y para cima. O main apenas
 // desenha cada retângulo na ordem devolvida (os primeiros ficam atrás).
 
-enum class UiTag { Panel, Highlight, Text, Swatch, Cursor, BarBack, BarFill, Timer };
+enum class UiTag { Panel, Highlight, Text, Swatch, Cursor, BarBack, BarFill, Timer, Marker };
 
 struct UiRect
 {
@@ -20,7 +20,7 @@ struct UiRect
     UiTag tag = UiTag::Text;
 };
 
-// `planProgress` em [0, 1]: fração das amostras de odds já calculadas (Preparing).
+// `planProgress` em [0, 1]: fração do trabalho em background já feito (Preparing e Resolving).
 std::vector<UiRect> BuildScreenUi(const Game& game, const glm::vec2& screen, float planProgress);
 
 // Tamanho de um pixel da fonte do HUD (cronômetro, aposta) para a tela: segue a

@@ -309,10 +309,83 @@ void TestTileMesh()
     CHECK(Near(goal.vertices[0].position.x, 40.0f) && Near(goal.vertices[0].position.y, 10.0f));
 }
 
+void TestRegions()
+{
+    // Grade (a primeira linha é o topo, y = 4):
+    //   y4  #######
+    //   y3  #GG..G#     L em (1..2, 2..3) + (2,2); bloco isolado em (5,3)
+    //   y2  #.G...#
+    //   y1  #S..G.#     (4,1) só encosta na diagonal de nada; grupo próprio
+    //   y0  #######
+    TileMap map;
+    std::string error;
+    const bool ok = ParseTileMap("tile: 10\n---\n#######\n#GG..G#\n#.G...#\n#S..G.#\n#######\n", map, error);
+    CHECK(ok);
+    if (!ok) return;
+
+    const std::vector<Rect> goals = map.Regions(Tile::Goal);
+    CHECK(goals.size() == 3);
+    if (goals.size() == 3) {
+        // Ordem: célula mais baixa primeiro, depois a mais à esquerda
+        CHECK(Near(goals[0].center.x, 45.0f) && Near(goals[0].center.y, 15.0f)); // (4,1)
+        CHECK(Near(goals[0].halfSize.x, 5.0f) && Near(goals[0].halfSize.y, 5.0f));
+        CHECK(Near(goals[1].Min().x, 10.0f) && Near(goals[1].Min().y, 20.0f));   // L: x 1..2, y 2..3
+        CHECK(Near(goals[1].Max().x, 30.0f) && Near(goals[1].Max().y, 40.0f));
+        CHECK(Near(goals[2].Min().x, 50.0f) && Near(goals[2].Min().y, 30.0f));   // (5,3)
+        CHECK(Near(goals[2].Max().x, 60.0f) && Near(goals[2].Max().y, 40.0f));
+    }
+
+    // Diagonal não liga: dois grupos
+    TileMap diagonal;
+    CHECK(ParseTileMap("---\n#####\n#SG.#\n#..G#\n#####\n", diagonal, error));
+    CHECK(diagonal.Regions(Tile::Goal).size() == 2);
+
+    // Paredes cobrem a borda inteira: um grupo só, do tamanho do mundo
+    const std::vector<Rect> walls = map.Regions(Tile::Wall);
+    CHECK(walls.size() == 1);
+    if (!walls.empty()) {
+        CHECK(Near(walls[0].Min().x, 0.0f) && Near(walls[0].Min().y, 0.0f));
+        CHECK(Near(walls[0].Max().x, map.WorldSize().x) && Near(walls[0].Max().y, map.WorldSize().y));
+    }
+    CHECK(map.Regions(Tile::Gate).empty());
+    CHECK(TileMap{}.Regions(Tile::Goal).empty());
+
+    // Posicionamento do queijo: quadrado centrado, limitado pelo menor lado e
+    // pelo tamanho nativo do sprite
+    const Rect strip{{50.0f, 20.0f}, {16.0f, 48.0f}}; // 2x6 tiles de 16
+    Rect square = CenteredSquare(strip, 48.0f);
+    CHECK(Near(square.center.x, 50.0f) && Near(square.center.y, 20.0f));
+    CHECK(Near(square.halfSize.x, 16.0f) && Near(square.halfSize.y, 16.0f));
+    square = CenteredSquare(Rect{{0.0f, 0.0f}, {32.0f, 32.0f}}, 48.0f); // 4x4 tiles
+    CHECK(Near(square.halfSize.x, 24.0f) && Near(square.halfSize.y, 24.0f));
+    square = CenteredSquare(Rect{{0.0f, 0.0f}, {24.0f, 24.0f}}, 48.0f); // 3x3 tiles
+    CHECK(Near(square.halfSize.x, 24.0f) && Near(square.halfSize.y, 24.0f));
+
+    // Sprite de rato: hitbox de 24 dentro de 32 pixels, para qualquer tamanho
+    const Rect body{{100.0f, 60.0f}, {15.0f, 15.0f}}; // rato de tamanho 1.25
+    const Rect sprite = Scaled(body, 32.0f / 24.0f);
+    CHECK(Near(sprite.center.x, 100.0f) && Near(sprite.center.y, 60.0f));
+    CHECK(Near(sprite.halfSize.x, 20.0f) && Near(sprite.halfSize.y, 20.0f));
+
+    // Mapas do jogo: um objetivo cada, cobrindo exatamente os seus tiles G
+    for (const char* path : {"maps/map1.txt", "maps/dvd.txt"}) {
+        TileMap shipped;
+        CHECK(LoadTileMap(path, shipped, error));
+        const std::vector<Rect> regions = shipped.Regions(Tile::Goal);
+        CHECK(regions.size() == 1);
+        if (regions.size() == 1) {
+            const Rect& r = regions[0];
+            const float area = (r.halfSize.x * 2.0f) * (r.halfSize.y * 2.0f);
+            CHECK(Near(area, static_cast<float>(shipped.Count(Tile::Goal)) * shipped.tileSize * shipped.tileSize));
+        }
+    }
+}
+
 } // namespace
 
 int main()
 {
+    TestRegions();
     TestParseBasic();
     TestParseDefaultsAndCRLF();
     TestParseErrors();

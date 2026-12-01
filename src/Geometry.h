@@ -12,6 +12,19 @@ struct Rect
     glm::vec2 Max() const { return center + halfSize; }
 };
 
+// Mesmo centro, tamanho multiplicado por `factor`.
+inline Rect Scaled(const Rect& r, float factor)
+{
+    return Rect{r.center, r.halfSize * factor};
+}
+
+// Maior quadrado centrado em `r` que cabe nele, com lado de no máximo `maxSide`.
+inline Rect CenteredSquare(const Rect& r, float maxSide)
+{
+    const float half = glm::min(glm::min(r.halfSize.x, r.halfSize.y), maxSide * 0.5f);
+    return Rect{r.center, glm::vec2(half)};
+}
+
 // Interseção estrita (encostar apenas na borda não conta).
 inline bool Overlaps(const Rect& a, const Rect& b)
 {

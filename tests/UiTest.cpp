@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Game.h"
+#include "HudText.h"
 #include "SeedFinder.h"
 #include "TestCheck.h"
 #include "Ui.h"
@@ -19,14 +20,17 @@ TileMap MustLoad(const char* path)
     return map;
 }
 
-RacePlan MakePlan(const RaceConfig& base, const TileMap& map, std::uint32_t seed)
+// Plano para o elenco atual; um rato quase sem chance gera uma odd longa (texto mais largo).
+RacePlan MakePlan(const Game& game, std::uint32_t seed)
 {
+    const RaceConfig cfg = game.GetPlanConfig();
     RacePlan plan;
-    for (int i = 0; i < base.ratCount; ++i) plan.speedFactors.push_back(0.85f + 0.05f * static_cast<float>(i));
-    plan.odds = ComputeOdds(std::vector<int>(static_cast<std::size_t>(base.ratCount), 3), 0.05f);
-    plan.odds.odds[0] = 123.45f; // odd longa: texto mais largo
+    plan.speedFactors = cfg.speedFactors;
+    std::vector<int> wins(static_cast<std::size_t>(cfg.ratCount), 3);
+    plan.odds = ComputeOdds(wins, 0.05f);
+    plan.odds.probability[0] = 0.0001f;
     plan.raceSeed = seed;
-    SimulationResult sim = SimulateRace(plan.MakeRaceConfig(base), map, seed, 3600.0f);
+    SimulationResult sim = SimulateRace(plan.MakeRaceConfig(cfg), game.GetMap(), seed, 3600.0f);
     plan.predictionValid = sim.finished;
     plan.predictedDuration = sim.duration;
     plan.predictedWinner = sim.winner;
@@ -38,6 +42,14 @@ int Count(const std::vector<UiRect>& ui, UiTag tag)
     int n = 0;
     for (const UiRect& r : ui) n += r.tag == tag;
     return n;
+}
+
+// Todo texto que o jogo mostra precisa existir na fonte do HUD
+bool AllGlyphs(const std::string& text)
+{
+    for (char ch : text)
+        if (ch != ' ' && !hud::HasGlyph(ch)) return false;
+    return true;
 }
 
 bool InsideScreen(const std::vector<UiRect>& ui, const glm::vec2& screen)
@@ -84,7 +96,43 @@ void TestAllPhases()
             CHECK(InsideScreen(BuildScreenUi(game, screen, 7.0f), screen));       // progresso fora da faixa
         }
 
-        CHECK(game.OnPlanReady(MakePlan(base, map, 5u), game.GetPlanGeneration()));
+        CHECK(game.OnPlanReady(MakePlan(game, 5u), game.GetPlanGeneration()));
+        CHECK(game.GetPhase() == GamePhase::Backstage);
+        // Bastidores: um quadrado por rato, duas linhas destacadas (rato e item)
+        for (const glm::vec2& screen : SCREENS) {
+            for (int row = 0; row < static_cast<int>(BackstageMenu().size()); ++row) {
+                auto back = BuildScreenUi(game, screen, 0.0f);
+                CHECK(InsideScreen(back, screen));
+                CHECK(Count(back, UiTag::Swatch) == rats);
+                CHECK(Count(back, UiTag::Highlight) == 2);
+                CHECK(Count(back, UiTag::Cursor) > 0);
+                CHECK(AllGlyphs(game.MenuBlockReason(row)));
+                game.Handle(GameInput::SelectNext);
+            }
+        }
+        // Dossiê e patrocínio aparecem como texto e marcador
+        CHECK(game.GetMenuRow() == 0);
+        CHECK(game.Handle(GameInput::Confirm)); // dossiê do rato 0
+        CHECK(AllGlyphs(game.GetMessage()));
+        for (int i = 0; i < static_cast<int>(BackstageMenu().size()); ++i) {
+            if (BackstageMenu()[static_cast<std::size_t>(game.GetMenuRow())].kind == MenuKind::Sponsor) break;
+            game.Handle(GameInput::SelectNext);
+        }
+        // Com 1 rato o patrocínio custa mais que o saldo: recusado, sem marcador
+        const bool affordable = game.MenuBlockReason(game.GetMenuRow()).empty();
+        CHECK(game.Handle(GameInput::Confirm) == affordable);
+        CHECK(game.GetSeason().GetRoster()[0].sponsored == affordable);
+        CHECK(affordable || rats == 1);
+        for (const glm::vec2& screen : SCREENS) {
+            auto back = BuildScreenUi(game, screen, 0.0f);
+            CHECK(InsideScreen(back, screen));
+            if (affordable) CHECK(Count(back, UiTag::Marker) >= 1); // guarda conhecida também marca
+        }
+        while (BackstageMenu()[static_cast<std::size_t>(game.GetMenuRow())].kind != MenuKind::ToBetting)
+            game.Handle(GameInput::SelectNext);
+        CHECK(game.Handle(GameInput::Confirm));
+        CHECK(game.GetPhase() == GamePhase::Betting);
+
         for (const glm::vec2& screen : SCREENS) {
             for (int sel = 0; sel < rats; ++sel) {
                 auto bet = BuildScreenUi(game, screen, 0.0f);
@@ -117,6 +165,7 @@ void TestAllPhases()
 
         for (int i = 0; i < 1000000 && game.GetPhase() == GamePhase::Racing; ++i) game.Update(0.05f);
         CHECK(game.GetPhase() == GamePhase::Result);
+        for (const std::string& line : game.GetNews()) CHECK(AllGlyphs(line));
         for (const glm::vec2& screen : SCREENS) {
             auto result = BuildScreenUi(game, screen, 0.0f);
             CHECK(InsideScreen(result, screen));
@@ -137,6 +186,52 @@ void TestAllPhases()
     CHECK(BuildScreenUi(game, {0.0f, 0.0f}, 0.0f).empty());
 }
 
+// Joga a temporada inteira passando por Resolving, Result com jornal e SeasonOver
+void TestResolvingAndSeasonOver()
+{
+    TileMap map = MustLoad("maps/dvd.txt");
+    RaceConfig base;
+    base.countdown = 0.0f;
+    Game game(base, map, 200);
+    for (int race = 1; race <= 3; ++race) {
+        CHECK(game.OnPlanReady(MakePlan(game, 80u + static_cast<std::uint32_t>(race)), game.GetPlanGeneration()));
+        // Ratoeira no rato 0 (a guarda não bloqueia): força Resolving
+        while (game.GetMenuRow() != static_cast<int>(Action::Trap)) game.Handle(GameInput::SelectNext);
+        CHECK(game.Handle(GameInput::Confirm));
+        while (BackstageMenu()[static_cast<std::size_t>(game.GetMenuRow())].kind != MenuKind::ToBetting)
+            game.Handle(GameInput::SelectNext);
+        CHECK(game.Handle(GameInput::Confirm));
+        CHECK(game.Handle(GameInput::Confirm));
+        CHECK(game.GetPhase() == GamePhase::Resolving);
+        for (const glm::vec2& screen : SCREENS) {
+            auto ui = BuildScreenUi(game, screen, 0.3f);
+            CHECK(InsideScreen(ui, screen));
+            CHECK(Count(ui, UiTag::BarBack) == 1 && Count(ui, UiTag::BarFill) == 1);
+        }
+        SeedSearchResult r = FindSeed(game.GetResolveConfig(), map, DurationWindow{0.001f, 3600.0f},
+                                      game.GetResolveSeed(), 1, 60.0);
+        CHECK(game.OnRaceResolved(r, game.GetResolveGeneration()));
+        for (int i = 0; i < 1000000 && game.GetPhase() == GamePhase::Racing; ++i) game.Update(0.05f);
+        CHECK(game.GetPhase() == GamePhase::Result);
+        CHECK(!game.GetNews().empty());
+        for (const std::string& line : game.GetNews()) CHECK(AllGlyphs(line));
+        for (const glm::vec2& screen : SCREENS) CHECK(InsideScreen(BuildScreenUi(game, screen, 0.0f), screen));
+        CHECK(game.Handle(GameInput::Confirm));
+    }
+    CHECK(game.GetPhase() == GamePhase::SeasonOver);
+    for (const glm::vec2& screen : SCREENS) {
+        auto ui = BuildScreenUi(game, screen, 0.0f);
+        CHECK(InsideScreen(ui, screen));
+        CHECK(Count(ui, UiTag::Panel) == 1);
+    }
+
+    // Textos fixos do catálogo também existem na fonte
+    for (int i = 0; i < ACTION_COUNT; ++i) {
+        CHECK(AllGlyphs(GetActionInfo(static_cast<Action>(i)).name));
+        CHECK(AllGlyphs(GetActionInfo(static_cast<Action>(i)).effect));
+    }
+}
+
 void TestHudPixelSize()
 {
     CHECK(HudPixelSize({1024, 768}) == 5.0f);
@@ -151,6 +246,7 @@ void TestHudPixelSize()
 int main()
 {
     TestAllPhases();
+    TestResolvingAndSeasonOver();
     TestHudPixelSize();
     return TestSummary("UiTest");
 }

@@ -134,6 +134,40 @@ std::vector<glm::ivec2> TileMap::CellsOfType(Tile type) const
     return cells;
 }
 
+std::vector<Rect> TileMap::Regions(Tile type) const
+{
+    std::vector<Rect> regions;
+    std::vector<bool> seen(tiles.size(), false);
+    std::vector<glm::ivec2> stack;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const std::size_t start = static_cast<std::size_t>(y) * width + x;
+            if (seen[start] || tiles[start] != type) continue;
+            glm::ivec2 lo(x, y), hi(x, y);
+            seen[start] = true;
+            stack.assign(1, {x, y});
+            while (!stack.empty()) {
+                const glm::ivec2 c = stack.back();
+                stack.pop_back();
+                lo = glm::min(lo, c);
+                hi = glm::max(hi, c);
+                const glm::ivec2 neighbors[] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
+                for (const glm::ivec2& n : neighbors) {
+                    if (n.x < 0 || n.y < 0 || n.x >= width || n.y >= height) continue;
+                    const std::size_t k = static_cast<std::size_t>(n.y) * width + n.x;
+                    if (seen[k] || tiles[k] != type) continue;
+                    seen[k] = true;
+                    stack.push_back(n);
+                }
+            }
+            const glm::vec2 min = glm::vec2(lo) * tileSize;
+            const glm::vec2 max = glm::vec2(hi + 1) * tileSize;
+            regions.push_back(Rect{(min + max) * 0.5f, (max - min) * 0.5f});
+        }
+    }
+    return regions;
+}
+
 int TileMap::Count(Tile type) const
 {
     int n = 0;

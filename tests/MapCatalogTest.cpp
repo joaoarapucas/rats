@@ -1,4 +1,5 @@
 // Testes do catálogo de mapas usado pelo modo debug.
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -117,6 +118,72 @@ void TestMapDirectory()
     CHECK(MapDirectory("a/b/c.txt") == "a/b");
 }
 
+void TestTemplateMap()
+{
+    CHECK(IsTemplateMap("maps/template.txt"));
+    CHECK(IsTemplateMap("template.txt"));
+    CHECK(!IsTemplateMap("maps/dvd.txt"));
+    CHECK(!IsTemplateMap("maps/template.txt.bak"));
+}
+
+bool Is(const std::vector<MapDifficulty>& pool, int index, MapDifficulty d)
+{
+    return index >= 0 && index < static_cast<int>(pool.size()) && pool[static_cast<std::size_t>(index)] == d;
+}
+
+void TestSeasonMaps()
+{
+    using D = MapDifficulty;
+    const std::vector<D> pool = {D::Simple, D::Simple, D::Simple, D::Hard, D::Hard, D::Hard, D::Unspecified};
+
+    // Regra principal: primeira simples, última difícil, sem repetir
+    bool middleVaries = false;
+    int firstMiddle = -1;
+    for (std::uint32_t seed = 0; seed < 300; ++seed) {
+        for (int races : {2, 3, 5, 7}) {
+            auto order = PickSeasonMaps(pool, races, seed);
+            CHECK(static_cast<int>(order.size()) == races);
+            CHECK(Is(pool, order.front(), D::Simple));
+            CHECK(Is(pool, order.back(), D::Hard));
+            std::vector<int> sorted = order;
+            std::sort(sorted.begin(), sorted.end());
+            CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());
+        }
+        auto three = PickSeasonMaps(pool, 3, seed);
+        if (firstMiddle < 0) firstMiddle = three[1];
+        middleVaries |= three[1] != firstMiddle;
+    }
+    CHECK(middleVaries);
+    CHECK(PickSeasonMaps(pool, 3, 42u) == PickSeasonMaps(pool, 3, 42u));
+
+    // Mais corridas que mapas: repete, mas nunca o mesmo mapa em corridas seguidas
+    const std::vector<D> small = {D::Simple, D::Hard, D::Simple};
+    for (std::uint32_t seed = 0; seed < 100; ++seed) {
+        auto order = PickSeasonMaps(small, 8, seed);
+        CHECK(order.size() == 8);
+        CHECK(Is(small, order.front(), D::Simple) && Is(small, order.back(), D::Hard));
+        for (std::size_t i = 1; i < order.size(); ++i) CHECK(order[i] != order[i - 1]);
+        for (int idx : order) CHECK(idx >= 0 && idx < 3);
+    }
+
+    // Uma corrida: vale a regra da primeira
+    for (std::uint32_t seed = 0; seed < 20; ++seed) {
+        auto one = PickSeasonMaps(pool, 1, seed);
+        CHECK(one.size() == 1 && Is(pool, one[0], D::Simple));
+    }
+
+    // Categoria ausente: usa qualquer mapa
+    const std::vector<D> onlyHard = {D::Hard, D::Hard};
+    auto h = PickSeasonMaps(onlyHard, 3, 1u);
+    CHECK(h.size() == 3 && h[0] >= 0 && h[1] >= 0 && h[2] >= 0);
+    CHECK(h[0] != h[2]); // com 2 mapas e 3 corridas o do meio repete um vizinho
+    const std::vector<D> onlySimple = {D::Simple};
+    auto s1 = PickSeasonMaps(onlySimple, 3, 1u);
+    CHECK(s1 == std::vector<int>({0, 0, 0})); // um mapa só: repete
+    CHECK(PickSeasonMaps({}, 3, 1u).empty());
+    CHECK(PickSeasonMaps(pool, 0, 1u).empty());
+}
+
 } // namespace
 
 int main()
@@ -125,5 +192,7 @@ int main()
     TestMissingDirectory();
     TestCycle();
     TestMapDirectory();
+    TestTemplateMap();
+    TestSeasonMaps();
     return TestSummary("MapCatalogTest");
 }

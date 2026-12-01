@@ -8,8 +8,10 @@
 #include <vector>
 
 #include "Betting.h"
+#include "Interventions.h"
 #include "MapCatalog.h"
 #include "Race.h"
+#include "Roster.h"
 #include "SeedFinder.h"
 #include "TestCheck.h"
 
@@ -53,6 +55,28 @@ void CheckStructure(const MapEntry& entry, const TileMap& map)
     const std::string invalid = worst.Validate(map);
     if (!invalid.empty()) std::fprintf(stderr, "%s: %s\n", entry.path.c_str(), invalid.c_str());
     CHECK(invalid.empty());
+}
+
+// Temporada: elencos nos extremos de tamanho, já com engordar/encolher, sempre
+// cabem no mapa depois do ajuste (FitSizesToMap) e alcançam o objetivo.
+void CheckSeasonSizes(const MapEntry& entry, const TileMap& map)
+{
+    for (int count : {6, MAX_RATS}) {
+        for (float size : {ROSTER_SIZE_MAX * FATTEN_SIZE, ROSTER_SIZE_MIN * SHRINK_SIZE}) {
+            std::vector<RosterRat> roster = GenerateRoster(count, 1u);
+            for (RosterRat& r : roster) {
+                r.size = size;
+                r.speedMod = 1.4f; // treino e anabolizante
+            }
+            RaceConfig cfg = RosterConfig(RaceConfig{}, roster, map);
+            const std::string invalid = cfg.Validate(map);
+            if (!invalid.empty())
+                std::fprintf(stderr, "%s: %d ratos tamanho %.2f: %s\n", entry.path.c_str(), count,
+                             static_cast<double>(size), invalid.c_str());
+            CHECK(invalid.empty());
+            for (int i = 0; i < count; ++i) CHECK(CheckReachable(map, cfg.RatSize(i)).empty());
+        }
+    }
 }
 
 // Física: com 8 ratos, ninguém entra em parede e a velocidade se mantém.
@@ -130,6 +154,7 @@ void TestShippedMaps()
         const int before = testcheck::failures;
         CheckStructure(entry, map);
         if (testcheck::failures != before) continue; // não simula mapa inválido
+        CheckSeasonSizes(entry, map);
         CheckPhysics(map);
         CheckDurations(entry, map);
         if (testcheck::failures != before) std::fprintf(stderr, "  ^ falhas em %s\n", entry.path.c_str());

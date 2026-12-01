@@ -14,18 +14,20 @@ struct RatStyle
 {
     const char* name;
     glm::vec3 color;
+    const char* sprite;
 };
 
-// Amarelo fica de fora: é a cor do objetivo.
+// A cor de cada rato é a cor dominante do seu sprite (assets/rats/<sprite>.gif),
+// para o HUD e o desenho baterem.
 const RatStyle RAT_STYLES[] = {
-    {"Laranja",  {1.00f, 0.55f, 0.10f}},
-    {"Azul",     {0.20f, 0.40f, 1.00f}},
-    {"Vermelho", {0.90f, 0.15f, 0.15f}},
-    {"Rosa",     {1.00f, 0.50f, 0.75f}},
-    {"Cinza",    {0.55f, 0.55f, 0.55f}},
-    {"Branco",   {0.95f, 0.95f, 0.95f}},
-    {"Marrom",   {0.50f, 0.30f, 0.15f}},
-    {"Ciano",    {0.20f, 0.90f, 0.90f}},
+    {"Amarelo",  {0.98f, 0.95f, 0.21f}, "star"},
+    {"Azul",     {0.39f, 0.61f, 1.00f}, "blu"},
+    {"Vermelho", {0.67f, 0.20f, 0.20f}, "red"},
+    {"Rosa",     {0.84f, 0.48f, 0.73f}, "belobilu"},
+    {"Cinza",    {0.61f, 0.68f, 0.72f}, "rat"},
+    {"Roxo",     {0.46f, 0.26f, 0.54f}, "glorp"},
+    {"Marrom",   {0.61f, 0.35f, 0.24f}, "iga"},
+    {"Verde",    {0.60f, 0.90f, 0.31f}, "green"},
 };
 static_assert(sizeof(RAT_STYLES) / sizeof(RAT_STYLES[0]) == MAX_RATS, "um estilo por rato");
 
@@ -66,6 +68,11 @@ glm::vec3 RatColor(int index)
     return (index >= 0 && index < MAX_RATS) ? RAT_STYLES[index].color : glm::vec3(1.0f);
 }
 
+const char* RatSpriteName(int index)
+{
+    return (index >= 0 && index < MAX_RATS) ? RAT_STYLES[index].sprite : "?";
+}
+
 float RaceConfig::SpeedFactor(int rat) const
 {
     if (speedFactors.empty() || rat < 0 || rat >= static_cast<int>(speedFactors.size())) return 1.0f;
@@ -77,6 +84,31 @@ float RaceConfig::MaxSpeed() const
     float factor = 1.0f;
     if (!speedFactors.empty()) factor = *std::max_element(speedFactors.begin(), speedFactors.end());
     return speed * factor;
+}
+
+RatTraits RaceConfig::Traits(int rat) const
+{
+    if (traits.empty() || rat < 0 || rat >= static_cast<int>(traits.size())) return RatTraits{};
+    return traits[static_cast<std::size_t>(rat)];
+}
+
+float RaceConfig::RatSize(int rat) const
+{
+    return ratSize * Traits(rat).sizeFactor;
+}
+
+std::vector<float> RaceConfig::RatSizes() const
+{
+    std::vector<float> sizes;
+    for (int i = 0; i < ratCount; ++i) sizes.push_back(RatSize(i));
+    return sizes;
+}
+
+float RaceConfig::MinRatSize() const
+{
+    float smallest = ratSize;
+    for (int i = 0; i < ratCount; ++i) smallest = std::min(smallest, RatSize(i));
+    return smallest;
 }
 
 std::string RaceConfig::Validate(const TileMap& map) const
@@ -97,18 +129,41 @@ std::string RaceConfig::Validate(const TileMap& map) const
         for (float f : speedFactors)
             if (!IsPositiveFinite(f) || f > 3.0f) return "fator de velocidade deve estar em (0, 3]";
     }
+    if (!traits.empty()) {
+        if (static_cast<int>(traits.size()) != ratCount) return "traits precisa ter um valor por rato";
+        for (const RatTraits& t : traits) {
+            if (!IsPositiveFinite(t.sizeFactor) || t.sizeFactor > 2.0f) return "fator de tamanho deve estar em (0, 2]";
+            if (!std::isfinite(t.noiseDeg) || t.noiseDeg > 45.0f) return "ruido do rato deve estar em [0, 45] graus";
+            if (!std::isfinite(t.homingDeg) || t.homingDeg < 0.0f || t.homingDeg > 45.0f)
+                return "faro deve estar em [0, 45] graus";
+            if (!std::isfinite(t.stunAt) || !std::isfinite(t.stunDuration) || t.stunDuration < 0.0f ||
+                t.stunDuration > 60.0f)
+                return "cochilo invalido";
+        }
+    }
+    if (!IsPositiveFinite(trapSize) || !std::isfinite(trapStun) || trapStun < 0.0f || trapStun > 60.0f)
+        return "ratoeira invalida";
+    for (const Trap& trap : traps) {
+        if (trap.rat < 0 || trap.rat >= ratCount) return "ratoeira para rato inexistente";
+        if (!std::isfinite(trap.position.x) || !std::isfinite(trap.position.y)) return "ratoeira fora do mapa";
+    }
 
     // O deslocamento por passo precisa ser pequeno o bastante para não atravessar
     // outro rato nem ser empurrado para o lado errado de uma parede.
+    const float smallest = MinRatSize();
     const float stepDistance = MaxSpeed() * fixedTimeStep;
-    if (stepDistance >= ratSize * 0.5f || stepDistance >= (ratSize + map.tileSize) * 0.5f)
+    if (stepDistance >= smallest * 0.5f || stepDistance >= (smallest + map.tileSize) * 0.5f)
         return "velocidade alta demais para o passo de tempo";
 
     // Mesmo critério de Reset: a ordem natural das células precisa comportar todos
-    const auto positions = Race::PickSpawnPositions(map, ratSize, map.CellsOfType(Tile::Spawn), ratCount);
+    const auto positions = Race::PickSpawnPositionsSized(map, RatSizes(), map.CellsOfType(Tile::Spawn));
     if (static_cast<int>(positions.size()) < ratCount) {
-        return "o spawn do mapa comporta so " + std::to_string(positions.size()) + " rato(s), pedidos " +
-               std::to_string(ratCount);
+        const auto partial = Race::PickSpawnPositions(map, ratSize, map.CellsOfType(Tile::Spawn), ratCount);
+        if (static_cast<int>(partial.size()) < ratCount) {
+            return "o spawn do mapa comporta so " + std::to_string(partial.size()) + " rato(s), pedidos " +
+                   std::to_string(ratCount);
+        }
+        return "o spawn do mapa nao comporta os ratos com esses tamanhos";
     }
     return "";
 }
@@ -184,35 +239,90 @@ bool ResolveTiles(Rat& rat, float halfSize, const TileMap& map, bool gateClosed,
     return false;
 }
 
-int ResolvePair(Rat& a, Rat& b, float halfSize, bool& bounced)
+int ResolvePair(Rat& a, Rat& b, float halfA, float halfB, bool& bounced)
 {
     bounced = false;
     glm::vec2 delta = b.position - a.position;
-    float overlapX = 2.0f * halfSize - std::fabs(delta.x);
-    float overlapY = 2.0f * halfSize - std::fabs(delta.y);
+    float overlapX = halfA + halfB - std::fabs(delta.x);
+    float overlapY = halfA + halfB - std::fabs(delta.y);
     if (overlapX <= 0.0f || overlapY <= 0.0f) return -1;
 
     int axis = (overlapX < overlapY) ? 0 : 1;
     float overlap = (axis == 0) ? overlapX : overlapY;
     float normal = (delta[axis] >= 0.0f) ? 1.0f : -1.0f; // de a para b
 
-    a.position[axis] -= normal * overlap * 0.5f;
-    b.position[axis] += normal * overlap * 0.5f;
+    const bool aFixed = a.IsStunned(), bFixed = b.IsStunned();
+    if (aFixed == bFixed) {
+        a.position[axis] -= normal * overlap * 0.5f;
+        b.position[axis] += normal * overlap * 0.5f;
+    } else if (aFixed) {
+        b.position[axis] += normal * overlap;
+    } else {
+        a.position[axis] -= normal * overlap;
+    }
+    if (aFixed && bFixed) return axis;
 
-    // Só rebate se estiverem se aproximando; se já se afastam, basta separar
-    float approaching = (b.velocity[axis] - a.velocity[axis]) * normal;
-    if (approaching < 0.0f) {
-        std::swap(a.velocity[axis], b.velocity[axis]);
+    // Só rebate se estiverem se aproximando; se já se afastam, basta separar.
+    // Rato atordoado conta como parado e não troca velocidade.
+    const float va = aFixed ? 0.0f : a.velocity[axis];
+    const float vb = bFixed ? 0.0f : b.velocity[axis];
+    if ((vb - va) * normal < 0.0f) {
+        if (aFixed) b.velocity[axis] = -b.velocity[axis];
+        else if (bFixed) a.velocity[axis] = -a.velocity[axis];
+        else std::swap(a.velocity[axis], b.velocity[axis]);
         bounced = true;
     }
     return axis;
+}
+
+glm::vec2 RotateTowards(const glm::vec2& v, const glm::vec2& target, float maxRad)
+{
+    if (maxRad <= 0.0f || glm::length(v) < 1e-6f || glm::length(target) < 1e-6f) return v;
+    const float current = std::atan2(v.y, v.x);
+    float diff = std::atan2(target.y, target.x) - current;
+    while (diff > PI) diff -= 2.0f * PI;
+    while (diff < -PI) diff += 2.0f * PI;
+    return Rotate(v, std::clamp(diff, -maxRad, maxRad));
 }
 
 } // namespace physics
 
 Race::Race(const RaceConfig& cfg, const TileMap& tileMap) : config(cfg), map(tileMap)
 {
+    for (const glm::ivec2& cell : map.CellsOfType(Tile::Goal)) goalCenters.push_back(map.TileRect(cell.x, cell.y).center);
     Reset(config.seed);
+}
+
+std::vector<glm::vec2> Race::PickSpawnPositionsSized(const TileMap& map, const std::vector<float>& sizes,
+                                                     const std::vector<glm::ivec2>& cells)
+{
+    std::vector<std::size_t> order(sizes.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) { return sizes[x] > sizes[y]; });
+
+    const glm::vec2 offsets[4] = {{0.0f, 0.0f}, {0.5f, 0.0f}, {0.0f, 0.5f}, {0.5f, 0.5f}};
+    std::vector<glm::vec2> positions(sizes.size());
+    std::vector<Rect> placed;
+    for (std::size_t idx : order) {
+        const glm::vec2 half(sizes[idx] * 0.5f);
+        bool found = false;
+        for (std::size_t c = 0; c < cells.size() && !found; ++c) {
+            for (const glm::vec2& offset : offsets) {
+                glm::vec2 point = (glm::vec2(cells[c]) + offset) * map.tileSize;
+                Rect candidate{point, half};
+                if (OverlapsTile(map, candidate, true, Tile::Goal)) continue;
+                bool free = std::none_of(placed.begin(), placed.end(),
+                                         [&](const Rect& r) { return Overlaps(candidate, r); });
+                if (!free) continue;
+                positions[idx] = point;
+                placed.push_back(candidate);
+                found = true;
+                break;
+            }
+        }
+        if (!found) return {};
+    }
+    return positions;
 }
 
 std::vector<glm::vec2> Race::PickSpawnPositions(const TileMap& map, float ratSize,
@@ -254,9 +364,9 @@ void Race::Reset(std::uint32_t seed)
     std::vector<glm::ivec2> cells = map.CellsOfType(Tile::Spawn);
     std::vector<glm::ivec2> shuffled = cells;
     std::shuffle(shuffled.begin(), shuffled.end(), rng);
-    std::vector<glm::vec2> positions = PickSpawnPositions(map, config.ratSize, shuffled, config.ratCount);
-    if (static_cast<int>(positions.size()) < config.ratCount)
-        positions = PickSpawnPositions(map, config.ratSize, cells, config.ratCount);
+    const std::vector<float> sizes = config.RatSizes();
+    std::vector<glm::vec2> positions = PickSpawnPositionsSized(map, sizes, shuffled);
+    if (static_cast<int>(positions.size()) < config.ratCount) positions = PickSpawnPositionsSized(map, sizes, cells);
 
     const float minAxis = DegToRad(config.minAxisAngleDeg);
     std::uniform_int_distribution<int> quadrantDist(0, 3);
@@ -270,10 +380,17 @@ void Race::Reset(std::uint32_t seed)
         rat.color = RAT_STYLES[i].color;
         rat.position = positions[static_cast<std::size_t>(i)];
         rat.speed = config.speed * config.SpeedFactor(i);
+        const RatTraits traits = config.Traits(i);
+        rat.halfSize = config.RatSize(i) * 0.5f;
+        rat.noiseDeg = traits.noiseDeg < 0.0f ? config.collisionNoiseDeg : traits.noiseDeg;
+        rat.homingDeg = traits.homingDeg;
+        rat.stunAt = traits.stunAt;
+        rat.stunDuration = traits.stunDuration;
         float angle = static_cast<float>(quadrantDist(rng)) * HALF_PI + localDist(rng);
         rat.velocity = {std::cos(angle) * rat.speed, std::sin(angle) * rat.speed};
         rats.push_back(rat);
     }
+    traps = config.traps;
 
     if (countdownRemaining <= 0.0f) StartNow();
 }
@@ -306,15 +423,32 @@ void Race::Update(float deltaTime)
     }
 }
 
+glm::vec2 Race::NearestGoal(const glm::vec2& from) const
+{
+    glm::vec2 best = from;
+    float bestDist = -1.0f;
+    for (const glm::vec2& g : goalCenters) {
+        const glm::vec2 d = g - from;
+        const float dist = glm::dot(d, d);
+        if (bestDist < 0.0f || dist < bestDist) {
+            bestDist = dist;
+            best = g;
+        }
+    }
+    return best;
+}
+
 void Race::Bounce(Rat& rat)
 {
     ++bounceCount;
-    const float noise = DegToRad(config.collisionNoiseDeg);
+    const float noise = DegToRad(rat.noiseDeg);
     glm::vec2 v = rat.velocity;
     if (noise > 0.0f) {
         std::uniform_real_distribution<float> noiseDist(-noise, noise);
         v = physics::Rotate(v, noiseDist(rng));
     }
+    if (rat.homingDeg > 0.0f)
+        v = physics::RotateTowards(v, NearestGoal(rat.position) - rat.position, DegToRad(rat.homingDeg));
     rat.velocity = physics::NormalizeDirection(v, rat.speed, DegToRad(config.minAxisAngleDeg));
 }
 
@@ -322,29 +456,52 @@ void Race::Step(float dt)
 {
     if (phase != RacePhase::Running) return;
 
-    const float half = config.ratSize * 0.5f;
     const bool gateClosed = IsGateClosed();
+
+    // Atordoamentos: desconta o passo e dispara os cochilos programados
+    for (Rat& rat : rats) {
+        if (rat.stunRemaining > 0.0f) rat.stunRemaining = std::max(0.0f, rat.stunRemaining - dt);
+        if (rat.stunAt >= 0.0f && elapsed >= rat.stunAt) {
+            rat.stunRemaining = std::max(rat.stunRemaining, rat.stunDuration);
+            rat.stunAt = -1.0f;
+        }
+    }
 
     // Paredes: um eixo por vez, para não enroscar nas quinas
     for (Rat& rat : rats) {
+        if (rat.IsStunned()) continue;
         bool bounced = false;
         for (int axis = 0; axis < 2; ++axis) {
             rat.position[axis] += rat.velocity[axis] * dt;
-            bounced |= physics::ResolveTiles(rat, half, map, gateClosed, axis);
+            bounced |= physics::ResolveTiles(rat, rat.halfSize, map, gateClosed, axis);
         }
         if (bounced) Bounce(rat);
     }
 
-    // Ratos entre si; quem for empurrado para dentro de uma parede é tirado no mesmo eixo
+    // Ratos entre si; quem for empurrado para dentro de uma parede é tirado no mesmo eixo.
+    // Atordoado não se move: não há o que tirar da parede nem direção a sortear.
     for (std::size_t i = 0; i < rats.size(); ++i) {
         for (std::size_t j = i + 1; j < rats.size(); ++j) {
+            Rat& a = rats[i];
+            Rat& b = rats[j];
             bool pairBounced = false;
-            int axis = physics::ResolvePair(rats[i], rats[j], half, pairBounced);
+            int axis = physics::ResolvePair(a, b, a.halfSize, b.halfSize, pairBounced);
             if (axis < 0) continue;
-            bool wallI = physics::ResolveTiles(rats[i], half, map, gateClosed, axis);
-            bool wallJ = physics::ResolveTiles(rats[j], half, map, gateClosed, axis);
-            if (pairBounced || wallI) Bounce(rats[i]);
-            if (pairBounced || wallJ) Bounce(rats[j]);
+            bool wallA = !a.IsStunned() && physics::ResolveTiles(a, a.halfSize, map, gateClosed, axis);
+            bool wallB = !b.IsStunned() && physics::ResolveTiles(b, b.halfSize, map, gateClosed, axis);
+            if (!a.IsStunned() && (pairBounced || wallA)) Bounce(a);
+            if (!b.IsStunned() && (pairBounced || wallB)) Bounce(b);
+        }
+    }
+
+    // Ratoeiras: só o alvo dispara; a armadilha some
+    for (std::size_t t = 0; t < traps.size();) {
+        Rat& rat = rats[static_cast<std::size_t>(traps[t].rat)];
+        if (!rat.IsStunned() && Overlaps(GetRatRect(rat), GetTrapRect(traps[t]))) {
+            rat.stunRemaining = config.trapStun;
+            traps.erase(traps.begin() + static_cast<std::ptrdiff_t>(t));
+        } else {
+            ++t;
         }
     }
 
@@ -381,5 +538,10 @@ float Race::GoalOverlap(const Rat& rat) const
 
 Rect Race::GetRatRect(const Rat& rat) const
 {
-    return {rat.position, glm::vec2(config.ratSize * 0.5f)};
+    return {rat.position, glm::vec2(rat.halfSize)};
+}
+
+Rect Race::GetTrapRect(const Trap& trap) const
+{
+    return {trap.position, glm::vec2(config.trapSize * 0.5f)};
 }

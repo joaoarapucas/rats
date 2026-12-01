@@ -45,6 +45,10 @@ target_include_directories(rats_options INTERFACE
     ${CMAKE_SOURCE_DIR}/src)
 target_include_directories(rats_options SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/include/glm)
 target_link_libraries(rats_options INTERFACE Threads::Threads)
+if(MINGW)
+    # Executáveis sem DLLs do MinGW (libstdc++, libgcc, winpthread)
+    target_link_options(rats_options INTERFACE -static)
+endif()
 if(MSVC)
     target_compile_options(rats_options INTERFACE /W4 /permissive- /utf-8 /EHsc)
     target_compile_definitions(rats_options INTERFACE _CRT_SECURE_NO_WARNINGS NOMINMAX)
@@ -65,16 +69,28 @@ endif()
 set(RATS_SOURCES
     src/main.cpp src/Window.cpp src/Shader.cpp src/Mesh.cpp src/Primitives.cpp
     src/Camera.cpp src/Race.cpp src/TileMap.cpp src/MapMesh.cpp src/HudText.cpp
-    src/SeedFinder.cpp src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp src/MapCatalog.cpp)
+    src/SeedFinder.cpp src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp src/MapCatalog.cpp
+    src/Roster.cpp src/Interventions.cpp src/Season.cpp
+    src/Gif.cpp src/Texture.cpp src/Sprites.cpp)
 
 add_executable(rats ${RATS_SOURCES})
-target_link_libraries(rats PRIVATE rats_options glad glfw)
+# MinGW com o GLFW do sistema: prefere a biblioteca estática, para o .exe não
+# depender de glfw3.dll (junto com o -static de rats_options)
+if(MINGW AND glfw3_FOUND)
+    find_library(RATS_GLFW_STATIC NAMES libglfw3.a)
+endif()
+if(RATS_GLFW_STATIC)
+    target_link_libraries(rats PRIVATE rats_options glad ${RATS_GLFW_STATIC} opengl32 gdi32)
+else()
+    target_link_libraries(rats PRIVATE rats_options glad glfw)
+endif()
 
 # O jogo carrega shaders/ e maps/ relativos ao diretório de trabalho:
 # copia os dois para junto do executável e aponta o depurador do VS para a raiz.
 add_custom_command(TARGET rats POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shaders $<TARGET_FILE_DIR:rats>/shaders
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/maps    $<TARGET_FILE_DIR:rats>/maps
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets  $<TARGET_FILE_DIR:rats>/assets
     VERBATIM)
 set_target_properties(rats PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT rats)
@@ -87,6 +103,7 @@ if(RATS_BUILD_TESTS)
     enable_testing()
 
     set(PLAN_SRC src/RacePlanner.cpp src/Betting.cpp src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp)
+    set(SEASON_SRC src/Roster.cpp src/Interventions.cpp src/Season.cpp)
 
     function(rats_add_test name)
         add_executable(${name} tests/${name}.cpp ${ARGN})
@@ -101,8 +118,18 @@ if(RATS_BUILD_TESTS)
     rats_add_test(SeedFinderTest  src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp)
     rats_add_test(BettingTest     src/Betting.cpp)
     rats_add_test(RacePlannerTest ${PLAN_SRC})
-    rats_add_test(GameTest        src/Game.cpp ${PLAN_SRC})
-    rats_add_test(UiTest          src/Ui.cpp src/HudText.cpp src/Game.cpp ${PLAN_SRC})
+    rats_add_test(GameTest        src/Game.cpp src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
+    rats_add_test(UiTest          src/Ui.cpp src/HudText.cpp src/Game.cpp src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
     rats_add_test(MapCatalogTest  src/MapCatalog.cpp src/TileMap.cpp)
-    rats_add_test(MapsTest        src/MapCatalog.cpp ${PLAN_SRC})
+    rats_add_test(MapsTest        src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
+    rats_add_test(RosterTest      src/Roster.cpp src/Race.cpp src/TileMap.cpp)
+    rats_add_test(InterventionsTest src/Interventions.cpp src/Roster.cpp src/Race.cpp src/TileMap.cpp)
+    rats_add_test(GifTest         src/Gif.cpp src/Race.cpp src/TileMap.cpp)
+    rats_add_test(SeasonTest      src/Season.cpp src/Betting.cpp src/Roster.cpp src/Race.cpp src/TileMap.cpp)
 endif()
+
+# Ferramenta de balanceamento dos bastidores (sem OpenGL)
+add_executable(rats_balance tools/Balance.cpp
+    src/RacePlanner.cpp src/Betting.cpp src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp
+    src/Roster.cpp src/Interventions.cpp src/Season.cpp)
+target_link_libraries(rats_balance PRIVATE rats_options)

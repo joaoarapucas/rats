@@ -10,7 +10,8 @@
 
 // Planejamento de uma corrida com aposta (sem OpenGL).
 //
-// Fixa os stats de velocidade e estima as odds por Monte Carlo: simula muitas
+// Fixa os stats de velocidade (sorteados, ou os de `config.speedFactors` se vierem
+// preenchidos, como no elenco da temporada) e estima as odds por Monte Carlo: simula muitas
 // seeds de corrida com esses stats, descarta as que terminam fora da faixa de
 // duração e conta as vitórias. A corrida de verdade é sorteada entre essas mesmas
 // amostras aceitas, então vem exatamente da distribuição usada nas odds.
@@ -36,6 +37,7 @@ struct RacePlan
     bool predictionValid = false;    // false se a corrida escolhida não terminou na simulação
     int attempts = 0;                // simulações consideradas
     int accepted = 0;                // amostras dentro da faixa usadas nas odds
+    std::vector<int> acceptedWinners; // vencedor de cada amostra aceita, em ordem (histórico simulado)
     bool inWindow = false;           // a corrida escolhida termina dentro da faixa
     bool cancelled = false;
 

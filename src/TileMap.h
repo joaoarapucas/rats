@@ -75,6 +75,9 @@ struct TileMap
     glm::ivec2 CellAt(const glm::vec2& point) const;
 
     std::vector<glm::ivec2> CellsOfType(Tile type) const;
+    // Retângulo envolvente (no mundo) de cada grupo de tiles `type` ligados
+    // pelos lados, na ordem da sua célula mais baixa e mais à esquerda.
+    std::vector<Rect> Regions(Tile type) const;
     int Count(Tile type) const;
 };
 

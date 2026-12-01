@@ -4,6 +4,8 @@
 /build/
 /out/
 /tests/*Test.exe
+/tools/rats_balance
+/tools/*.exe
 *.obj
 *.pdb
 *.o

@@ -24,7 +24,8 @@ RacePlan PlanRace(const RaceConfig& config, const TileMap& map, const DurationWi
 
     RacePlan plan;
     std::mt19937 rng(planSeed);
-    plan.speedFactors = RollSpeedFactors(config.ratCount, options.speedSpread, rng);
+    if (static_cast<int>(config.speedFactors.size()) == config.ratCount) plan.speedFactors = config.speedFactors;
+    else plan.speedFactors = RollSpeedFactors(config.ratCount, options.speedSpread, rng);
     const std::uint32_t baseSeed = static_cast<std::uint32_t>(rng());
 
     RaceConfig cfg = config;
@@ -90,6 +91,7 @@ RacePlan PlanRace(const RaceConfig& config, const TileMap& map, const DurationWi
     std::vector<int> wins(static_cast<std::size_t>(config.ratCount), 0);
     for (int idx : accepted) {
         int w = results[static_cast<std::size_t>(idx)].winner;
+        plan.acceptedWinners.push_back(w);
         if (w >= 0 && w < config.ratCount) ++wins[static_cast<std::size_t>(w)];
     }
     plan.odds = ComputeOdds(wins, options.houseEdge);

@@ -561,9 +561,281 @@ void TestPerRatSpeed()
     CHECK(bad.Validate(map).empty());
 
     // Nomes e cores públicos
-    CHECK(std::string(RatColorName(0)) == "Laranja" && std::string(RatColorName(7)) == "Ciano");
+    CHECK(std::string(RatColorName(0)) == "Amarelo" && std::string(RatColorName(7)) == "Verde");
     CHECK(std::string(RatColorName(8)) == "?" && std::string(RatColorName(-1)) == "?");
     CHECK(race.GetRats()[1].color == RatColor(1));
+}
+
+// Configuração com atributos variados para os testes de tamanho/ruído/faro.
+RaceConfig MixedTraitsConfig(int ratCount)
+{
+    RaceConfig c;
+    c.countdown = 0.0f;
+    c.ratCount = ratCount;
+    const float sizes[8] = {1.25f, 0.75f, 1.0f, 1.1f, 0.85f, 1.2f, 0.8f, 1.0f};
+    for (int i = 0; i < ratCount; ++i) {
+        RatTraits t;
+        t.sizeFactor = sizes[i];
+        t.noiseDeg = static_cast<float>(i) * 2.0f;
+        t.homingDeg = (i % 2 == 0) ? 9.0f : 0.0f;
+        c.traits.push_back(t);
+        c.speedFactors.push_back(0.85f + 0.05f * static_cast<float>(i));
+    }
+    return c;
+}
+
+void TestTraitsValidate()
+{
+    TileMap map = MustLoad("maps/map1.txt");
+    RaceConfig c = MixedTraitsConfig(6);
+    CHECK(c.Validate(map).empty());
+    CHECK(Near(c.RatSize(0), 30.0f) && Near(c.RatSize(1), 18.0f) && Near(c.MinRatSize(), 18.0f));
+    CHECK(Near(c.RatSize(99), c.ratSize));
+    CHECK(RaceConfig{}.Traits(0).sizeFactor == 1.0f && RaceConfig{}.Traits(0).noiseDeg < 0.0f);
+
+    RaceConfig bad = c;
+    bad.traits.pop_back();                          CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].sizeFactor = 0.0f;       CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].sizeFactor = 2.5f;       CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].noiseDeg = 50.0f;        CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].homingDeg = -1.0f;       CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].homingDeg = 46.0f;       CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].stunDuration = -1.0f;    CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traits[2].stunAt = std::numeric_limits<float>::quiet_NaN(); CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traps.push_back({{10.0f, 10.0f}, 6}); CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traps.push_back({{10.0f, 10.0f}, -1}); CHECK(!bad.Validate(map).empty());
+    bad = c; bad.traps.push_back({{10.0f, 10.0f}, 5}); CHECK(bad.Validate(map).empty());
+    bad = c; bad.trapSize = 0.0f;                   CHECK(!bad.Validate(map).empty());
+
+    // O limite de passo segue o menor rato: 240 u/s a 240 Hz anda 1 por passo
+    RaceConfig tiny;
+    tiny.ratCount = 2;
+    tiny.speed = 240.0f * 5.0f; // 5 por passo
+    CHECK(tiny.Validate(map).empty());                 // 5 < 12
+    tiny.traits.assign(2, RatTraits{});
+    tiny.traits[1].sizeFactor = 0.4f;                  // aresta 9.6: 5 >= 4.8
+    CHECK(!tiny.Validate(map).empty());
+}
+
+void TestSizedSpawn()
+{
+    TileMap map = MustLoad("maps/map1.txt");
+    const auto cells = map.CellsOfType(Tile::Spawn);
+
+    // Tamanhos iguais: idêntico à versão antiga
+    const auto classic = Race::PickSpawnPositions(map, 24.0f, cells, 8);
+    const auto sized = Race::PickSpawnPositionsSized(map, std::vector<float>(8, 24.0f), cells);
+    CHECK(classic.size() == sized.size());
+    bool same = classic.size() == sized.size();
+    for (std::size_t i = 0; same && i < classic.size(); ++i) same = Near(classic[i], sized[i]);
+    CHECK(same);
+
+    // Tamanhos variados: um por rato, sem sobreposição nem parede, todos no spawn
+    for (std::uint32_t seed : {1u, 5u, 9u}) {
+        RaceConfig c = MixedTraitsConfig(8);
+        c.seed = seed;
+        CHECK(c.Validate(map).empty());
+        Race race(c, map);
+        const auto& rats = race.GetRats();
+        CHECK(rats.size() == 8);
+        for (std::size_t i = 0; i < rats.size(); ++i) {
+            CHECK(Near(rats[i].halfSize, c.RatSize(static_cast<int>(i)) * 0.5f));
+            CHECK(Near(rats[i].noiseDeg, static_cast<float>(i) * 2.0f));
+            CHECK(!OverlapsSolid(map, race.GetRatRect(rats[i]), true));
+            for (std::size_t j = i + 1; j < rats.size(); ++j)
+                CHECK(!Overlaps(race.GetRatRect(rats[i]), race.GetRatRect(rats[j])));
+        }
+    }
+
+    // Nenhuma célula comporta: vazio
+    CHECK(Race::PickSpawnPositionsSized(map, std::vector<float>(200, 24.0f), cells).empty());
+    // Ruído padrão herdado da configuração
+    RaceConfig plain;
+    plain.collisionNoiseDeg = 7.0f;
+    Race p(plain, map);
+    CHECK(Near(p.GetRats()[0].noiseDeg, 7.0f));
+}
+
+void TestPairDifferentSizesAndStun()
+{
+    bool bounced = false;
+    Rat a, b;
+    a.position = {0.0f, 0.0f};  a.velocity = {3.0f, 4.0f};
+    b.position = {14.0f, 1.0f}; b.velocity = {-3.0f, 4.0f};
+    CHECK(physics::ResolvePair(a, b, 5.0f, 10.0f, bounced) == 0);
+    CHECK(bounced);
+    CHECK(Near(b.position.x - a.position.x, 15.0f));
+    CHECK(Near(a.position.x, -0.5f) && Near(b.position.x, 14.5f));
+
+    // a atordoado: fica onde está; b leva toda a separação e rebate
+    a = Rat{}; b = Rat{};
+    a.position = {0.0f, 0.0f};  a.velocity = {3.0f, 4.0f}; a.stunRemaining = 1.0f;
+    b.position = {8.0f, 1.0f};  b.velocity = {-3.0f, 4.0f};
+    CHECK(physics::ResolvePair(a, b, 5.0f, 5.0f, bounced) == 0);
+    CHECK(bounced);
+    CHECK(Near(a.position, {0.0f, 0.0f}) && Near(a.velocity, {3.0f, 4.0f}));
+    CHECK(Near(b.position.x, 10.0f) && Near(b.velocity, {3.0f, 4.0f}));
+
+    // b atordoado, a se afastando: separa sem rebote
+    a = Rat{}; b = Rat{};
+    a.position = {0.0f, 0.0f};  a.velocity = {-3.0f, 4.0f};
+    b.position = {8.0f, 1.0f};  b.velocity = {-3.0f, 4.0f}; b.stunRemaining = 0.5f;
+    CHECK(physics::ResolvePair(a, b, 5.0f, 5.0f, bounced) == 0);
+    CHECK(!bounced);
+    CHECK(Near(a.position.x, -2.0f) && Near(b.position.x, 8.0f));
+    CHECK(Near(a.velocity, {-3.0f, 4.0f}));
+
+    // b atordoado, a indo contra: a inverte o eixo
+    a.position = {0.0f, 0.0f};  a.velocity = {3.0f, 4.0f};
+    CHECK(physics::ResolvePair(a, b, 5.0f, 5.0f, bounced) == 0);
+    CHECK(bounced && Near(a.velocity, {-3.0f, 4.0f}) && Near(b.velocity, {-3.0f, 4.0f}));
+
+    // Ambos atordoados: dividem a separação, sem mexer nas velocidades
+    a = Rat{}; b = Rat{};
+    a.position = {0.0f, 0.0f};  a.velocity = {3.0f, 4.0f}; a.stunRemaining = 1.0f;
+    b.position = {8.0f, 0.0f};  b.velocity = {-3.0f, 4.0f}; b.stunRemaining = 1.0f;
+    CHECK(physics::ResolvePair(a, b, 5.0f, 5.0f, bounced) == 0);
+    CHECK(!bounced && Near(a.position.x, -1.0f) && Near(b.position.x, 9.0f));
+    CHECK(Near(a.velocity, {3.0f, 4.0f}) && Near(b.velocity, {-3.0f, 4.0f}));
+}
+
+void TestRotateTowards()
+{
+    const glm::vec2 v(10.0f, 0.0f);
+    glm::vec2 r = physics::RotateTowards(v, {0.0f, 1.0f}, 10.0f * PI / 180.0f);
+    CHECK(Near(std::atan2(r.y, r.x) * 180.0f / PI, 10.0f, 1e-2f));
+    CHECK(Near(glm::length(r), 10.0f));
+    r = physics::RotateTowards(v, {0.0f, -1.0f}, 10.0f * PI / 180.0f);
+    CHECK(Near(std::atan2(r.y, r.x) * 180.0f / PI, -10.0f, 1e-2f));
+    r = physics::RotateTowards(v, {1.0f, 1.0f}, PI);
+    CHECK(Near(std::atan2(r.y, r.x) * 180.0f / PI, 45.0f, 1e-2f));
+    // Atrás e um pouco acima: gira pelo lado mais curto (anti-horário)
+    r = physics::RotateTowards(v, {-1.0f, 0.01f}, 0.1f);
+    CHECK(r.y > 0.0f);
+    CHECK(Near(physics::RotateTowards(v, {0.0f, 1.0f}, 0.0f), v));
+    CHECK(Near(physics::RotateTowards(v, {0.0f, 0.0f}, 1.0f), v));
+}
+
+void TestScheduledStun()
+{
+    TileMap open = OpenArena();
+    RaceConfig c = NoNoiseConfig();
+    c.ratCount = 1;
+    c.traits.assign(1, RatTraits{});
+    c.traits[0].stunAt = 0.1f;
+    c.traits[0].stunDuration = 0.5f;
+    CHECK(c.Validate(open).empty());
+    Race race(c, open);
+    auto& rat = race.GetRats()[0];
+    rat.position = {120.0f, 80.0f};
+    rat.velocity = glm::normalize(glm::vec2(0.2f, 1.0f)) * rat.speed * 0.1f; // devagar: sem paredes
+    rat.speed *= 0.1f;
+    const glm::vec2 heading = rat.velocity;
+
+    float t = 0.0f;
+    glm::vec2 stoppedAt(0.0f);
+    bool frozen = true, wasStunned = false;
+    while (t < 0.9f) {
+        race.Step(c.fixedTimeStep);
+        t += c.fixedTimeStep;
+        const Rat& r = race.GetRats()[0];
+        if (r.IsStunned()) {
+            if (!wasStunned) stoppedAt = r.position;
+            frozen &= Near(r.position, stoppedAt);
+            wasStunned = true;
+            if (t < 0.1f - 1e-4f || t > 0.6f + 2.0f * c.fixedTimeStep) frozen = false;
+        }
+    }
+    CHECK(wasStunned && frozen);
+    CHECK(!race.GetRats()[0].IsStunned());
+    CHECK(Near(race.GetRats()[0].velocity, heading)); // retoma a direção de antes
+    CHECK(glm::length(race.GetRats()[0].position - stoppedAt) > 1.0f);
+    CHECK(race.GetRats()[0].stunAt < 0.0f); // cochilo único
+}
+
+void TestTraps()
+{
+    TileMap open = OpenArena();
+    RaceConfig c = NoNoiseConfig();
+    c.ratCount = 2;
+    c.trapSize = 8.0f;
+    c.trapStun = 0.5f;
+    c.traps = {{{150.0f, 40.0f}, 1}, {{150.0f, 120.0f}, 1}}; // ambas são do rato 1
+    CHECK(c.Validate(open).empty());
+    Race race(c, open);
+    auto& rats = race.GetRats();
+    rats[0].position = {100.0f, 40.0f};  rats[0].velocity = {rats[0].speed, 0.0f};  // passa pela 1ª
+    rats[1].position = {100.0f, 120.0f}; rats[1].velocity = {rats[1].speed, 0.0f};  // cai na 2ª
+    CHECK(race.GetTraps().size() == 2);
+
+    bool zeroStunned = false, oneStunned = false;
+    for (int i = 0; i < 60; ++i) { // 0.25 s: anda 55, passa por x = 150
+        race.Step(c.fixedTimeStep);
+        zeroStunned |= race.GetRats()[0].IsStunned();
+        oneStunned |= race.GetRats()[1].IsStunned();
+    }
+    CHECK(!zeroStunned);
+    CHECK(oneStunned);
+    CHECK(race.GetTraps().size() == 1);
+    CHECK(Near(race.GetTraps()[0].position, {150.0f, 40.0f}));
+    CHECK(Near(race.GetTrapRect(race.GetTraps()[0]).halfSize, {4.0f, 4.0f}));
+    CHECK(race.GetRats()[0].position.x > race.GetRats()[1].position.x + 20.0f);
+
+    // Reset rearma as ratoeiras
+    race.Reset(3);
+    CHECK(race.GetTraps().size() == 2);
+}
+
+void TestHomingHelps()
+{
+    // Na arena do DVD, faro forte vence bem mais que 1/6 das corridas
+    TileMap map = MustLoad("maps/dvd.txt");
+    RaceConfig c;
+    c.countdown = 0.0f;
+    c.ratCount = 6;
+    c.traits.assign(6, RatTraits{});
+    c.traits[0].homingDeg = 15.0f;
+    CHECK(c.Validate(map).empty());
+    int wins = 0, races = 0;
+    for (std::uint32_t seed = 1; seed <= 120; ++seed) {
+        c.seed = seed;
+        Race race(c, map);
+        RunToEnd(race, 600.0f);
+        if (race.GetPhase() != RacePhase::Finished) continue;
+        ++races;
+        if (race.GetWinner() == 0) ++wins;
+    }
+    std::printf("  faro 15 graus no dvd: %d vitorias em %d (esperado sem faro: %.0f)\n", wins, races, races / 6.0);
+    CHECK(races >= 110);
+    CHECK(wins > races / 6 + 10);
+}
+
+void TestTraitsDeterminismAndInvariants()
+{
+    TileMap map = MustLoad("maps/map1.txt");
+    RaceConfig c = MixedTraitsConfig(6);
+    c.traits[3].stunAt = 2.0f;
+    c.traits[3].stunDuration = 1.0f;
+    c.traps = {{{200.0f, 200.0f}, 0}, {{300.0f, 150.0f}, 2}};
+    c.seed = 42;
+    Race a(c, map), b(c, map);
+    RunToEnd(a, 900.0f);
+    RunToEnd(b, 900.0f);
+    CHECK(a.GetWinner() == b.GetWinner() && a.GetElapsed() == b.GetElapsed());
+    CHECK(a.GetBounceCount() == b.GetBounceCount());
+
+    Race race(c, map);
+    bool wallOk = true, speedOk = true;
+    for (int step = 0; step < 240 * 120 && race.GetPhase() == RacePhase::Running; ++step) {
+        race.Step(c.fixedTimeStep);
+        if (race.GetPhase() != RacePhase::Running) break;
+        for (const Rat& r : race.GetRats()) {
+            wallOk &= !OverlapsSolid(map, race.GetRatRect(r), false);
+            speedOk &= Near(glm::length(r.velocity), r.speed, 1e-2f);
+        }
+    }
+    CHECK(wallOk);
+    CHECK(speedOk);
 }
 
 } // namespace
@@ -583,6 +855,14 @@ int main()
     TestSimultaneousArrivalPicksDeeperRat();
     TestDeterminism();
     TestPerRatSpeed();
+    TestTraitsValidate();
+    TestSizedSpawn();
+    TestPairDifferentSizesAndStun();
+    TestRotateTowards();
+    TestScheduledStun();
+    TestTraps();
+    TestHomingHelps();
+    TestTraitsDeterminismAndInvariants();
 
     TileMap dvd = MustLoad("maps/dvd.txt");
     TileMap map1 = MustLoad("maps/map1.txt");
