@@ -5,6 +5,7 @@
 /out/
 /tests/*Test.exe
 /tools/rats_balance
+/tools/rats_mapstats
 /tools/*.exe
 *.obj
 *.pdb

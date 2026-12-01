@@ -81,6 +81,7 @@ float Window::GetYChange()
 void Window::CreateCallbacks()
 {
     glfwSetKeyCallback(window, HandleKeys);
+    glfwSetCharCallback(window, HandleChar);
     glfwSetCursorPosCallback(window, HandleMouse);
     glfwSetFramebufferSizeCallback(window, HandleFramebufferSize);
 }
@@ -100,6 +101,19 @@ void Window::HandleKeys(GLFWwindow* window, int key, int /*scancode*/, int actio
             self->keys[key] = false;
         }
     }
+}
+
+void Window::HandleChar(GLFWwindow* window, unsigned int codepoint)
+{
+    auto* self = static_cast<Window*>(glfwGetWindowUserPointer(window));
+    if (self->typed.size() < 64) self->typed.push_back(codepoint); // ninguém digita 64 letras num quadro
+}
+
+std::vector<unsigned int> Window::TakeTypedChars()
+{
+    std::vector<unsigned int> out;
+    out.swap(typed);
+    return out;
 }
 
 void Window::HandleMouse(GLFWwindow* window, double xPos, double yPos)

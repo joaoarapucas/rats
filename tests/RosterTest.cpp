@@ -41,7 +41,7 @@ void TestGenerate()
             CHECK(r.size >= ROSTER_SIZE_MIN && r.size <= ROSTER_SIZE_MAX);
             CHECK(r.clumsy >= CLUMSY_MIN && r.clumsy <= CLUMSY_MAX);
             CHECK(r.nose >= 0 && r.nose <= NOSE_MAX);
-            CHECK(r.speedMod == 1.0f && r.wins == 0 && r.races == 0 && !r.sponsored);
+            CHECK(r.speedMod == 1.0f && r.wins == 0 && r.races == 0);
             lo = std::min(lo, r.speed);
             hi = std::max(hi, r.speed);
         }

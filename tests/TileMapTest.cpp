@@ -383,6 +383,106 @@ void TestRegions()
 
 } // namespace
 
+// Blocos extrudados: topo mesclado em z = h, laterais só nas arestas expostas
+// (inclusive na borda da grade), todas CCW vistas de fora.
+void TestTileBlocks()
+{
+    // y = 1: "##G"   y = 0: "#S."  -> paredes em (0,1), (1,1), (0,0)
+    TileMap map = MustParse("tile: 10\n---\n##G\n#S.\n");
+    const float h = 12.5f;
+    MeshData blocks = BuildTileBlocks(map, Tile::Wall, h);
+    // 2 quads de topo (um trecho por linha) + 8 laterais expostas
+    CHECK(blocks.vertices.size() == 10 * 4);
+    CHECK(blocks.indices.size() == 10 * 6);
+
+    bool facesOk = true, zOk = true, indexOk = true;
+    glm::vec3 vectorArea(0.0f); // soma de área * normal: sem o fundo, sobra só o topo
+    float topArea = 0.0f, sideArea = 0.0f;
+    for (std::uint32_t i : blocks.indices) indexOk &= i < blocks.vertices.size();
+    for (std::size_t t = 0; indexOk && t + 2 < blocks.indices.size(); t += 3) {
+        const Vertex& a = blocks.vertices[blocks.indices[t]];
+        const Vertex& b = blocks.vertices[blocks.indices[t + 1]];
+        const Vertex& c = blocks.vertices[blocks.indices[t + 2]];
+        const glm::vec3 cross = glm::cross(b.position - a.position, c.position - a.position);
+        const float area = glm::length(cross) * 0.5f;
+        facesOk &= area > 0.0f && glm::dot(glm::normalize(cross), a.normal) > 0.9999f;
+        facesOk &= a.normal == b.normal && b.normal == c.normal;
+        vectorArea += cross * 0.5f;
+        if (a.normal.z > 0.5f) topArea += area;
+        else sideArea += area;
+    }
+    for (const Vertex& v : blocks.vertices) zOk &= Near(v.position.z, 0.0f) || Near(v.position.z, h);
+    CHECK(indexOk);
+    CHECK(facesOk);
+    CHECK(zOk);
+    CHECK(Near(topArea, 300.0f, 1e-2f));
+    CHECK(Near(sideArea, 8.0f * 10.0f * h, 1e-2f));
+    CHECK(Near(vectorArea.x, 0.0f, 1e-2f) && Near(vectorArea.y, 0.0f, 1e-2f) && Near(vectorArea.z, 300.0f, 1e-2f));
+
+    // Faces na borda da grade (oeste em x = 0, norte em y = 20) e nenhuma entre as duas paredes de cima
+    bool westBorder = false, northBorder = false, hiddenFace = false;
+    for (std::size_t q = 0; q < blocks.vertices.size(); q += 4) {
+        const Vertex& v = blocks.vertices[q];
+        bool allX0 = true, allY20 = true, allX10Top = true;
+        for (std::size_t k = q; k < q + 4; ++k) {
+            const glm::vec3& p = blocks.vertices[k].position;
+            allX0 &= Near(p.x, 0.0f);
+            allY20 &= Near(p.y, 20.0f);
+            allX10Top &= Near(p.x, 10.0f) && p.y >= 10.0f - 1e-4f;
+        }
+        westBorder |= allX0 && v.normal.x < -0.5f;
+        northBorder |= allY20 && v.normal.y > 0.5f;
+        hiddenFace |= allX10Top && v.normal.z == 0.0f;
+    }
+    CHECK(westBorder);
+    CHECK(northBorder);
+    CHECK(!hiddenFace);
+
+    // UV lateral: vertical vai até h / tile
+    bool sideUv = false;
+    for (const Vertex& v : blocks.vertices)
+        if (v.normal.z == 0.0f && Near(v.uv.y, h / 10.0f)) sideUv = true;
+    CHECK(sideUv);
+
+    // Tipo ausente e alturas inválidas: vazio
+    CHECK(BuildTileBlocks(map, Tile::Gate, h).vertices.empty());
+    CHECK(BuildTileBlocks(map, Tile::Wall, 0.0f).vertices.empty());
+    CHECK(BuildTileBlocks(map, Tile::Wall, -1.0f).indices.empty());
+    CHECK(BuildTileBlocks(map, Tile::Wall, std::nanf("")).vertices.empty());
+    CHECK(BuildTileBlocks(map, Tile::Wall, INFINITY).vertices.empty());
+}
+
+void TestGoalDistances()
+{
+    // y3 #####
+    // y2 #G.##
+    // y1 #.=.#    portão em (2,1) é atravessável
+    // y0 ####S    (4,0) isolado
+    TileMap map = MustParse("tile: 10\n---\n#####\n#G.##\n#.=.#\n####S\n");
+    const std::vector<int> d = GoalDistances(map);
+    CHECK(d.size() == 20);
+    if (d.size() != 20) return;
+    auto at = [&](int x, int y) { return d[static_cast<std::size_t>(y * 5 + x)]; };
+    CHECK(at(1, 2) == 0);
+    CHECK(at(2, 2) == 1);
+    CHECK(at(1, 1) == 1);
+    CHECK(at(2, 1) == 2);
+    CHECK(at(3, 1) == 3);
+    CHECK(at(4, 0) == -1); // chão sem caminho
+    CHECK(at(0, 0) == -1); // parede
+    CHECK(at(3, 2) == -1);
+
+    // Sem objetivo: tudo inalcançável
+    TileMap noGoal;
+    noGoal.width = 4;
+    noGoal.height = 1;
+    noGoal.tiles = {Tile::Wall, Tile::Spawn, Tile::Floor, Tile::Wall};
+    bool allUnreachable = true;
+    for (int v : GoalDistances(noGoal)) allUnreachable &= v == -1;
+    CHECK(allUnreachable);
+    CHECK(GoalDistances(noGoal).size() == 4);
+}
+
 int main()
 {
     TestRegions();
@@ -394,6 +494,8 @@ int main()
     TestReachable();
     TestShippedMaps();
     TestTileMesh();
+    TestTileBlocks();
+    TestGoalDistances();
 
     std::printf("TileMapTest: %d verificacoes, %d falhas\n", checks, failures);
     return failures == 0 ? 0 : 1;

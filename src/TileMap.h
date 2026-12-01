@@ -90,3 +90,8 @@ bool LoadTileMap(const std::string& path, TileMap& out, std::string& error);
 // portão aberto (busca em largura sobre blocos de tiles livres do tamanho do rato).
 // Retorna string vazia se houver caminho; caso contrário, o motivo.
 std::string CheckReachable(const TileMap& map, float ratSize);
+
+// Distância (em passos de célula, 4 vizinhos) de cada célula até o tile de objetivo
+// mais próximo, andando por células não sólidas com o portão aberto. Índice
+// [y * width + x]; objetivo = 0; inalcançável ou parede = -1.
+std::vector<int> GoalDistances(const TileMap& map);

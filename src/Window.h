@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
@@ -21,12 +23,16 @@ public:
     void SetTitle(const char* newTitle) { glfwSetWindowTitle(window, newTitle); }
     // true: cursor oculto e preso à janela (câmera livre); false: cursor normal
     void SetCursorLocked(bool locked);
+    // Pede um novo tamanho de janela (o framebuffer acompanha via callback)
+    void SetSize(int newWidth, int newHeight) { glfwSetWindowSize(window, newWidth, newHeight); }
 
     int GetBufferWidth() const { return bufferWidth; }
     int GetBufferHeight() const { return bufferHeight; }
     float GetAspectRatio() const;
 
     const bool* GetKeys() const { return keys; }
+    // Caracteres digitados (codepoints Unicode) desde a última chamada.
+    std::vector<unsigned int> TakeTypedChars();
     float GetXChange();
     float GetYChange();
 
@@ -40,6 +46,7 @@ private:
     bool glfwInitialized = false;
 
     bool keys[KEY_COUNT] = {};
+    std::vector<unsigned int> typed;
 
     bool mouseFirstMove = true;
     float lastX = 0.0f, lastY = 0.0f;
@@ -47,6 +54,7 @@ private:
 
     void CreateCallbacks();
     static void HandleKeys(GLFWwindow* window, int key, int scancode, int action, int mods);
+    static void HandleChar(GLFWwindow* window, unsigned int codepoint);
     static void HandleMouse(GLFWwindow* window, double xPos, double yPos);
     static void HandleFramebufferSize(GLFWwindow* window, int width, int height);
 };

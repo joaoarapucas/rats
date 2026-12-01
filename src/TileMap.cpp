@@ -353,3 +353,31 @@ std::string CheckReachable(const TileMap& map, float ratSize)
     }
     return "nao ha caminho largo o bastante do spawn ate o objetivo";
 }
+
+std::vector<int> GoalDistances(const TileMap& map)
+{
+    const std::size_t count = static_cast<std::size_t>(map.width) * static_cast<std::size_t>(map.height);
+    std::vector<int> dist(count, -1);
+    auto index = [&](int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(map.width) +
+                                            static_cast<std::size_t>(x); };
+
+    std::queue<glm::ivec2> frontier;
+    for (const glm::ivec2& c : map.CellsOfType(Tile::Goal)) {
+        dist[index(c.x, c.y)] = 0;
+        frontier.push(c);
+    }
+    const glm::ivec2 steps[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    while (!frontier.empty()) {
+        const glm::ivec2 c = frontier.front();
+        frontier.pop();
+        const int next = dist[index(c.x, c.y)] + 1;
+        for (const glm::ivec2& s : steps) {
+            const glm::ivec2 n = c + s;
+            if (n.x < 0 || n.y < 0 || n.x >= map.width || n.y >= map.height) continue;
+            if (map.IsSolid(n.x, n.y, false) || dist[index(n.x, n.y)] >= 0) continue;
+            dist[index(n.x, n.y)] = next;
+            frontier.push(n);
+        }
+    }
+    return dist;
+}

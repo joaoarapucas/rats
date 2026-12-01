@@ -44,6 +44,25 @@ RaceEffects::RaceEffects(int ratCount)
     traps.assign(n, 0);
 }
 
+RaceEffects CombineEffects(const std::vector<RaceEffects>& all, int ratCount)
+{
+    RaceEffects out(ratCount);
+    const auto get = [](const auto& v, std::size_t i, auto fallback) { return i < v.size() ? v[i] : fallback; };
+    for (const RaceEffects& fx : all) {
+        for (std::size_t i = 0; i < out.speedMul.size(); ++i) {
+            out.speedMul[i] *= get(fx.speedMul, i, 1.0f);
+            out.sizeMul[i] *= get(fx.sizeMul, i, 1.0f);
+            out.badCheese[i] = out.badCheese[i] || get(fx.badCheese, i, false);
+            out.traps[i] += get(fx.traps, i, 0);
+            if (!out.sleeper[i] && get(fx.sleeper, i, false)) {
+                out.sleeper[i] = true;
+                out.sleeperAt[i] = get(fx.sleeperAt, i, 0.0f);
+            }
+        }
+    }
+    return out;
+}
+
 Backstage::Backstage(std::vector<bool> guards, std::uint32_t seed, bool isLastRace, int maxActionCount)
     : houseGuards(std::move(guards)), rng(seed), lastRace(isLastRace), maxActions(std::max(0, maxActionCount))
 {

@@ -81,6 +81,11 @@ struct RaceEffects
     explicit RaceEffects(int ratCount = 0);
 };
 
+// Junta os efeitos de vários jogadores na mesma corrida: multiplicadores se
+// multiplicam, ratoeiras se somam, queijo podre vale se alguém deu; o sonífero
+// faz efeito se algum deu certo (no momento do primeiro que deu certo).
+RaceEffects CombineEffects(const std::vector<RaceEffects>& all, int ratCount);
+
 // Ações do jogador numa corrida.
 class Backstage
 {

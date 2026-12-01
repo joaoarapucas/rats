@@ -231,6 +231,38 @@ void TestApplyEffects()
     CHECK(fixed.speedFactors.size() == 6 && fixed.traits.size() == 6 && fixed.Validate(map).empty());
 }
 
+// Efeitos de vários jogadores na mesma corrida
+void TestCombineEffects()
+{
+    RaceEffects a(3), b(3), c(2); // c menor: ratos faltantes contam como neutros
+    a.speedMul[0] = 1.18f;
+    b.speedMul[0] = 1.18f;
+    a.sizeMul[1] = 1.4f;
+    b.sizeMul[1] = 0.7f;
+    b.badCheese[2] = true;
+    a.traps[2] = 2;
+    b.traps[2] = 2;
+    c.traps[0] = 2;
+    a.sleeper[1] = false;
+    a.sleeperAt[1] = 0.9f; // sonífero que falhou não define o momento
+    b.sleeper[1] = true;
+    b.sleeperAt[1] = 0.3f;
+    c.sleeper[1] = true;
+    c.sleeperAt[1] = 0.5f;
+
+    const RaceEffects fx = CombineEffects({a, b, c}, 3);
+    CHECK(fx.speedMul.size() == 3);
+    CHECK(Near(fx.speedMul[0], 1.18f * 1.18f) && Near(fx.speedMul[1], 1.0f));
+    CHECK(Near(fx.sizeMul[1], 1.4f * 0.7f) && Near(fx.sizeMul[0], 1.0f));
+    CHECK(fx.badCheese[2] && !fx.badCheese[0]);
+    CHECK(fx.traps[2] == 4 && fx.traps[0] == 2 && fx.traps[1] == 0);
+    CHECK(fx.sleeper[1] && Near(fx.sleeperAt[1], 0.3f) && !fx.sleeper[0]);
+
+    // Nenhum jogador: efeitos neutros
+    const RaceEffects none = CombineEffects({}, 2);
+    CHECK(none.speedMul.size() == 2 && Near(none.speedMul[1], 1.0f) && none.traps[0] == 0 && !none.sleeper[0]);
+}
+
 } // namespace
 
 int main()
@@ -242,5 +274,6 @@ int main()
     TestHouseGuards();
     TestTrapPositions();
     TestApplyEffects();
+    TestCombineEffects();
     return TestSummary("InterventionsTest");
 }

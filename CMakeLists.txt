@@ -71,7 +71,10 @@ set(RATS_SOURCES
     src/Camera.cpp src/Race.cpp src/TileMap.cpp src/MapMesh.cpp src/HudText.cpp
     src/SeedFinder.cpp src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp src/MapCatalog.cpp
     src/Roster.cpp src/Interventions.cpp src/Season.cpp
-    src/Gif.cpp src/Texture.cpp src/Sprites.cpp)
+    src/Gif.cpp src/Texture.cpp src/Sprites.cpp
+    src/CameraRig.cpp src/Confetti.cpp src/ConfettiRenderer.cpp src/WorldRenderer.cpp
+    src/Font.cpp src/StbTrueType.cpp src/PngWriter.cpp src/Jackpot.cpp src/ScreenDirector.cpp
+    src/UiRenderer.cpp src/PostFx.cpp)
 
 add_executable(rats ${RATS_SOURCES})
 # MinGW com o GLFW do sistema: prefere a biblioteca estática, para o .exe não
@@ -85,8 +88,9 @@ else()
     target_link_libraries(rats PRIVATE rats_options glad glfw)
 endif()
 
-# O jogo carrega shaders/ e maps/ relativos ao diretório de trabalho:
-# copia os dois para junto do executável e aponta o depurador do VS para a raiz.
+# O jogo carrega shaders/, maps/ e assets/ (sprites e fontes) relativos ao
+# diretório de trabalho: copia os três para junto do executável e aponta o
+# depurador do VS para a raiz.
 add_custom_command(TARGET rats POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shaders $<TARGET_FILE_DIR:rats>/shaders
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/maps    $<TARGET_FILE_DIR:rats>/maps
@@ -115,17 +119,24 @@ if(RATS_BUILD_TESTS)
     rats_add_test(RaceTest        src/Race.cpp src/TileMap.cpp)
     rats_add_test(TileMapTest     src/TileMap.cpp src/MapMesh.cpp)
     rats_add_test(HudTextTest     src/HudText.cpp)
+    rats_add_test(FontTest        src/Font.cpp src/StbTrueType.cpp src/PngWriter.cpp)
+    rats_add_test(JackpotTest     src/Jackpot.cpp)
+    rats_add_test(ScreenDirectorTest src/ScreenDirector.cpp)
     rats_add_test(SeedFinderTest  src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp)
     rats_add_test(BettingTest     src/Betting.cpp)
     rats_add_test(RacePlannerTest ${PLAN_SRC})
     rats_add_test(GameTest        src/Game.cpp src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
-    rats_add_test(UiTest          src/Ui.cpp src/HudText.cpp src/Game.cpp src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
+    rats_add_test(UiTest          src/Ui.cpp src/HudText.cpp src/Font.cpp src/StbTrueType.cpp src/Jackpot.cpp
+                                  src/CameraRig.cpp src/Primitives.cpp src/Game.cpp src/MapCatalog.cpp
+                                  ${PLAN_SRC} ${SEASON_SRC})
     rats_add_test(MapCatalogTest  src/MapCatalog.cpp src/TileMap.cpp)
     rats_add_test(MapsTest        src/MapCatalog.cpp ${PLAN_SRC} ${SEASON_SRC})
     rats_add_test(RosterTest      src/Roster.cpp src/Race.cpp src/TileMap.cpp)
     rats_add_test(InterventionsTest src/Interventions.cpp src/Roster.cpp src/Race.cpp src/TileMap.cpp)
     rats_add_test(GifTest         src/Gif.cpp src/Race.cpp src/TileMap.cpp)
     rats_add_test(SeasonTest      src/Season.cpp src/Betting.cpp src/Roster.cpp src/Race.cpp src/TileMap.cpp)
+    rats_add_test(CameraRigTest   src/CameraRig.cpp src/Primitives.cpp)
+    rats_add_test(ConfettiTest    src/Confetti.cpp)
 endif()
 
 # Ferramenta de balanceamento dos bastidores (sem OpenGL)
@@ -133,3 +144,8 @@ add_executable(rats_balance tools/Balance.cpp
     src/RacePlanner.cpp src/Betting.cpp src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp
     src/Roster.cpp src/Interventions.cpp src/Season.cpp)
 target_link_libraries(rats_balance PRIVATE rats_options)
+
+# Estatísticas de imprevisibilidade dos mapas (sem OpenGL)
+add_executable(rats_mapstats tools/MapStats.cpp
+    src/MapCatalog.cpp src/Race.cpp src/TileMap.cpp src/Roster.cpp)
+target_link_libraries(rats_mapstats PRIVATE rats_options)

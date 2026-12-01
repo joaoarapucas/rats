@@ -4,7 +4,8 @@
 
 #include <glad/glad.h>
 
-// Textura 2D RGBA8 na GPU, com filtro "nearest" (pixel art) e bordas presas.
+// Textura 2D na GPU com bordas presas: sprites RGBA8 com filtro "nearest"
+// (pixel art) ou o atlas de glifos (R8, linear com mipmaps).
 // Todos os métodos que tocam OpenGL exigem um contexto ativo, inclusive o
 // destrutor: a textura deve ser destruída antes da janela.
 class Texture
@@ -24,6 +25,10 @@ public:
     // imagens); a textura é enviada invertida, para v = 0 ser a base.
     // Substitui a anterior (se houver). Retorna false se as dimensões forem inválidas.
     bool Create(int width, int height, const std::uint8_t* rgba);
+
+    // Atlas de glifos: um canal (R8), linha 0 do bitmap em v = 0 (sem inverter),
+    // filtro linear com mipmaps (texto nítido em qualquer tamanho).
+    bool CreateGlyphAtlas(int width, int height, const std::uint8_t* coverage);
 
     void Bind(GLuint unit = 0) const;
     void Clear();

@@ -33,8 +33,7 @@ struct RosterRat
     float speedMod = 1.0f;    // efeitos permanentes acumulados (rasteira, treino, desgaste)
     int wins = 0;             // histórico público (pré-temporada + temporada)
     int races = 0;
-    bool sponsored = false;   // patrocinado pelo jogador
-    bool trainedThisRace = false;
+    bool trainedThisRace = false; // patrocínio fica na conta de cada jogador (Season)
 
     float EffectiveSpeed() const { return speed * speedMod; }
 };

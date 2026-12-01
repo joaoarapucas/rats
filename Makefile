@@ -29,11 +29,13 @@ APP_SRC  := src/main.cpp src/Window.cpp src/Shader.cpp src/Mesh.cpp src/Primitiv
             src/Camera.cpp src/Race.cpp src/TileMap.cpp src/MapMesh.cpp src/HudText.cpp src/SeedFinder.cpp \
             src/Betting.cpp src/RacePlanner.cpp src/Game.cpp src/Ui.cpp src/MapCatalog.cpp \
             src/Roster.cpp src/Interventions.cpp src/Season.cpp \
-            src/Gif.cpp src/Texture.cpp src/Sprites.cpp
-TOOLS    := tools/rats_balance$(EXE)
+            src/Gif.cpp src/Texture.cpp src/Sprites.cpp \
+            src/CameraRig.cpp src/Confetti.cpp src/ConfettiRenderer.cpp src/WorldRenderer.cpp             src/Font.cpp src/StbTrueType.cpp src/PngWriter.cpp src/Jackpot.cpp src/ScreenDirector.cpp             src/UiRenderer.cpp src/PostFx.cpp
+TOOLS    := tools/rats_balance$(EXE) tools/rats_mapstats$(EXE)
 TESTS    := tests/PrimitivesTest tests/RaceTest tests/TileMapTest tests/HudTextTest tests/SeedFinderTest \
             tests/BettingTest tests/RacePlannerTest tests/GameTest tests/UiTest tests/MapCatalogTest tests/MapsTest \
-            tests/RosterTest tests/InterventionsTest tests/SeasonTest tests/GifTest
+            tests/RosterTest tests/InterventionsTest tests/SeasonTest tests/GifTest tests/CameraRigTest \
+            tests/ConfettiTest tests/FontTest tests/JackpotTest tests/ScreenDirectorTest
 TEST_BINS := $(addsuffix $(EXE),$(TESTS))
 
 PLAN_SRC := src/RacePlanner.cpp src/Betting.cpp src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp
@@ -76,7 +78,19 @@ tests/RaceTest$(EXE): tests/RaceTest.cpp src/Race.cpp src/TileMap.cpp src/Race.h
 tests/TileMapTest$(EXE): tests/TileMapTest.cpp src/TileMap.cpp src/MapMesh.cpp src/TileMap.h src/MapMesh.h src/Geometry.h src/Vertex.h
 	$(LINK)
 
-tests/HudTextTest$(EXE): tests/HudTextTest.cpp src/HudText.cpp src/HudText.h src/Geometry.h
+tests/HudTextTest$(EXE): tests/HudTextTest.cpp src/HudText.cpp src/HudText.h
+	$(LINK)
+
+FONT_SRC := src/Font.cpp src/StbTrueType.cpp
+FONT_HDR := src/Font.h src/Theme.h include/stb/stb_truetype.h
+
+tests/FontTest$(EXE): tests/FontTest.cpp $(FONT_SRC) src/PngWriter.cpp $(FONT_HDR) src/PngWriter.h
+	$(LINK)
+
+tests/JackpotTest$(EXE): tests/JackpotTest.cpp src/Jackpot.cpp src/Jackpot.h
+	$(LINK)
+
+tests/ScreenDirectorTest$(EXE): tests/ScreenDirectorTest.cpp src/ScreenDirector.cpp src/ScreenDirector.h src/Game.h
 	$(LINK)
 
 tests/SeedFinderTest$(EXE): tests/SeedFinderTest.cpp src/SeedFinder.cpp src/Race.cpp src/TileMap.cpp src/SeedFinder.h src/Race.h src/TileMap.h src/Geometry.h
@@ -91,7 +105,7 @@ tests/RacePlannerTest$(EXE): tests/RacePlannerTest.cpp $(PLAN_SRC) $(PLAN_HDR)
 tests/GameTest$(EXE): tests/GameTest.cpp src/Game.cpp src/MapCatalog.cpp $(PLAN_SRC) $(SEASON_SRC) src/Game.h $(PLAN_HDR) $(SEASON_HDR)
 	$(LINK)
 
-tests/UiTest$(EXE): tests/UiTest.cpp src/Ui.cpp src/HudText.cpp src/Game.cpp src/MapCatalog.cpp $(PLAN_SRC) $(SEASON_SRC) src/Ui.h src/HudText.h src/Game.h $(PLAN_HDR) $(SEASON_HDR)
+tests/UiTest$(EXE): tests/UiTest.cpp src/Ui.cpp src/HudText.cpp $(FONT_SRC) src/Jackpot.cpp src/CameraRig.cpp src/Primitives.cpp src/Game.cpp src/MapCatalog.cpp $(PLAN_SRC) $(SEASON_SRC) src/Ui.h src/HudText.h $(FONT_HDR) src/Jackpot.h src/CameraRig.h src/Game.h $(PLAN_HDR) $(SEASON_HDR)
 	$(LINK)
 
 tests/MapCatalogTest$(EXE): tests/MapCatalogTest.cpp src/MapCatalog.cpp src/TileMap.cpp src/MapCatalog.h src/TileMap.h src/Geometry.h
@@ -112,5 +126,14 @@ tests/SeasonTest$(EXE): tests/SeasonTest.cpp src/Season.cpp src/Betting.cpp src/
 tests/GifTest$(EXE): tests/GifTest.cpp src/Gif.cpp src/Race.cpp src/TileMap.cpp src/Gif.h src/Race.h src/TileMap.h src/Geometry.h
 	$(LINK)
 
+tests/CameraRigTest$(EXE): tests/CameraRigTest.cpp src/CameraRig.cpp src/Primitives.cpp src/CameraRig.h src/Primitives.h src/Vertex.h
+	$(LINK)
+
+tests/ConfettiTest$(EXE): tests/ConfettiTest.cpp src/Confetti.cpp src/Confetti.h src/Theme.h
+	$(LINK)
+
 tools/rats_balance$(EXE): tools/Balance.cpp $(PLAN_SRC) $(SEASON_SRC) $(PLAN_HDR) $(SEASON_HDR)
+	$(LINK)
+
+tools/rats_mapstats$(EXE): tools/MapStats.cpp src/MapCatalog.cpp src/Race.cpp src/TileMap.cpp src/Roster.cpp src/MapCatalog.h src/Race.h src/TileMap.h src/Roster.h
 	$(LINK)
